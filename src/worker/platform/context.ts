@@ -15,6 +15,8 @@ export function createContext(
 ): AutomationContext<any> {
   const db = env.DB;
   const budget = new CallBudget();
+  const open: AutomationContext<any>['open'] = (integration, connectionId) =>
+    openClient(env, integration, connectionId, { budget, timeZone });
   const readState = async () => {
     const text = await db.prepare('SELECT state FROM automations WHERE id = ?1').bind(id).first<string>('state');
     return text ?? '{}';
@@ -27,7 +29,8 @@ export function createContext(
     db,
     budget,
     effects: new EffectLedger(db, id),
-    connect: (integration, connectionId) => openClient(env, integration, connectionId, { budget, timeZone }),
+    connect: async (integration, connectionId) => (await open(integration, connectionId)).client,
+    open,
     getState: async () => (parseJson(await readState()) ?? {}) as Record<string, unknown>,
     setState: async (patch) => {
       // An action can change the state during a run. Repeat until nobody else has written in between.

@@ -10,7 +10,7 @@ import type {
 import type { Env } from '../env';
 import { integrationRegistry } from '../integrations/registry';
 import { loadAutomations, usesConnection, type Automation } from './automations';
-import type { IntegrationContext, IntegrationDefinition } from './definitions';
+import type { IntegrationContext, IntegrationDefinition, OpenConnection } from './definitions';
 import { AppError, IntegrationError, logUnexpected, toSafeError } from './errors';
 import { CallBudget } from './http';
 import { loadSettings } from './settings';
@@ -22,6 +22,7 @@ interface ConnectionRow {
   integration: string;
   name: string;
   credentials_enc: string;
+  credentials_set_at: number;
   account_label: string | null;
   status: ConnectionStatus;
   status_message: string | null;
@@ -30,8 +31,8 @@ interface ConnectionRow {
   updated_at: number;
 }
 
-const COLUMNS = `id, integration, name, credentials_enc, account_label, status, status_message, last_checked_at,
-  created_at, updated_at`;
+const COLUMNS = `id, integration, name, credentials_enc, credentials_set_at, account_label, status, status_message,
+  last_checked_at, created_at, updated_at`;
 
 const notFound = () => new AppError('not_found', 'This connection does not exist.', 404);
 const nameTaken = () => new AppError('name_taken', 'Another connection already has this name.', 409);
@@ -92,8 +93,8 @@ export async function createConnection(env: Env, input: CreateConnectionInput): 
 
   const id = crypto.randomUUID();
   const { meta } = await env.DB.prepare(
-    `INSERT INTO connections (id, integration, name, credentials_enc, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?5) ON CONFLICT (integration, name) DO NOTHING`,
+    `INSERT INTO connections (id, integration, name, credentials_enc, credentials_set_at, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5) ON CONFLICT (integration, name) DO NOTHING`,
   )
     .bind(id, integration.id, input.name, await encryptCredentials(env, id, input.credentials), Date.now())
     .run();
@@ -114,8 +115,8 @@ export async function updateConnection(env: Env, id: string, input: UpdateConnec
   if (!input.credentials) return getConnection(env, id);
 
   await env.DB.prepare(
-    `UPDATE connections SET credentials_enc = ?2, status = 'untested', status_message = NULL, account_label = NULL,
-       last_checked_at = NULL, updated_at = ?3 WHERE id = ?1`,
+    `UPDATE connections SET credentials_enc = ?2, credentials_set_at = ?3, status = 'untested', status_message = NULL,
+       account_label = NULL, last_checked_at = NULL, updated_at = ?3 WHERE id = ?1`,
   )
     .bind(id, await encryptCredentials(env, id, input.credentials), Date.now())
     .run();
@@ -185,7 +186,7 @@ export async function openClient<Client>(
   integration: IntegrationDefinition<Client>,
   connectionId: string,
   { budget, timeZone }: Pick<IntegrationContext, 'budget' | 'timeZone'>,
-): Promise<Client> {
+): Promise<OpenConnection<Client>> {
   const row = await findRow(env.DB, connectionId);
   if (row?.integration !== integration.id) {
     const message = `The selected ${integration.name} connection does not exist any more. Choose another one.`;
@@ -193,13 +194,14 @@ export async function openClient<Client>(
   }
   const envelope = row.credentials_enc;
   const credentials = await decryptCredentials(env, connectionId, envelope);
-  return integration.createClient(credentials, {
+  const client = integration.createClient(credentials, {
     env,
     budget,
     now: Date.now,
     timeZone,
     onError: (error) => markRejected(env.DB, connectionId, envelope, error),
   });
+  return { client, credentialsSetAt: row.credentials_set_at };
 }
 
 async function markRejected(db: D1Database, id: string, envelope: string, error: IntegrationError): Promise<void> {

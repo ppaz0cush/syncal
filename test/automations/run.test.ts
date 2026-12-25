@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { openRequests } from '../../src/worker/automations/notion-expiration-reminder/requests';
 import { SETTLE_MS } from '../../src/worker/platform/effects';
-import { answerLost, failure, json, TICKTICK_TOKEN } from '../integrations/fake-services';
+import { answerLost, failure, json, TICKTICK_TOKEN, timeout } from '../integrations/fake-services';
 import { Scenario } from './scenario';
 
 const CREATE = 'POST ticktick/task';
@@ -291,8 +292,24 @@ describe('failures', () => {
     expect(await s.run()).toMatchObject({ status: 'partial', items: [{ title: 'First', status: 'success' }] });
   });
 
-  it.each([400, 429])('continues with the other entries after a %i', async (status) => {
-    s.services.intercept(CREATE, failure(status), 1);
+  it.each([
+    ['no particular pause', {}, SETTLE_MS],
+    ['30 minutes', { 'retry-after': '1800' }, 30 * 60_000],
+  ])('stops when TickTick asks for a pause, and continues by itself after %s', async (_, headers, pause) => {
+    s.services.intercept(CREATE, answerLost, 1);
+    s.services.intercept(CREATE, () => new Response('{}', { status: 429, headers }));
+    const report = await s.run();
+    expect(report).toMatchObject({ error: { code: 'ticktick_rate_limited' }, items: [{ title: 'First' }] });
+    expect(s.services.routes(/^POST ticktick\/task$/)).toHaveLength(2);
+    expect(report.followUp).toEqual({ kind: 'verify', notBefore: s.now + pause });
+
+    s.services.clearInterceptors();
+    s.now += pause;
+    expect((await s.run(undefined, 'follow_up')).summary).toBe('2 tasks created, 1 task from an earlier run confirmed');
+  });
+
+  it('continues with the other entries when TickTick refuses one', async () => {
+    s.services.intercept(CREATE, failure(400), 1);
     const report = await s.run();
     expect(report.summary).toBe('2 tasks created, 1 failed');
     expect(report.items[0]).toMatchObject({ title: 'First', status: 'failed' });
@@ -361,6 +378,68 @@ describe('chosen entries', () => {
     await expect(s.run({ pageIds: [id] })).rejects.toThrow();
     await s.run({ pageIds: [id] }, 'follow_up');
     expect(s.ticktick.tasks).toHaveLength(1);
+  });
+
+  it('keeps an unclear one when another request follows before it was checked', async () => {
+    const first = s.entry('First', '2027-08-01');
+    const second = s.entry('Second', '2027-08-02');
+    s.entry('Not chosen', '2027-08-03');
+    s.services.intercept(CREATE, timeout, 2);
+    await s.run({ pageIds: [first] });
+    await s.run({ pageIds: [second] });
+    s.now += SETTLE_MS;
+    // The follow-ups of both requests are combined into one normal run.
+    expect((await s.run(undefined, 'follow_up')).summary).toBe('2 tasks created');
+    expect(s.titles()).toEqual(['First — Expires 01/08/2027', 'Second — Expires 02/08/2027']);
+  });
+
+  it.each([
+    ['TickTick asks for a pause', CREATE, failure(429)],
+    ['Notion cannot be read', /query$/, failure(503)],
+  ])('stay requested in a normal run after %s, until they are done', async (_, route, respond) => {
+    const [first, second] = [s.entry('First', '2027-08-01'), s.entry('Second', '2027-08-02')];
+    s.entry('Not chosen', '2027-08-03');
+    s.services.intercept(route, respond);
+    for (const pageIds of [[first], [second], undefined]) {
+      await s.run(pageIds && { pageIds }).catch(() => {});
+      s.services.requests.length = 0;
+    }
+    s.services.clearInterceptors();
+    expect((await s.preview()).tasks).toMatchObject([{ pageId: first }, { pageId: second }]);
+    expect((await s.run(undefined, 'schedule')).summary).toBe('2 tasks created');
+    expect(s.state).toEqual({ baseline: expect.anything() });
+    expect((await s.run(undefined, 'schedule')).summary).toBe('Nothing to transfer');
+  });
+
+  it('are requested again by a retry after a refusal', async () => {
+    const pageIds = [s.entry('Refused', '2027-08-01')];
+    s.services.intercept(CREATE, failure(400), 1);
+    await s.run({ pageIds });
+    s.services.intercept(CREATE, failure(429), 1);
+    await s.run({ pageIds }, 'retry');
+    expect((await s.run(undefined, 'follow_up')).summary).toBe('1 task created');
+  });
+
+  it('stay requested while they are missing in a list that was cut off', async () => {
+    const pageId = s.entry('Found', '2027-08-01');
+    const { entries } = await s.preview();
+    const requests = { keys: new Set(['beyond:2027-08-01']), pages: new Set([pageId, 'beyond']) };
+    expect(openRequests(requests, { today: '2027-01-03', baseline: '2027-01-03', entries, truncated: true })).toEqual({
+      keys: new Set(['beyond:2027-08-01', `${pageId}:2027-08-01`]),
+      pages: new Set(['beyond']),
+    });
+  });
+
+  it('are given up once the entry is renewed, disabled or refused', async () => {
+    const [renewed, disabled, refused] = ['Renewed', 'Disabled', 'Refused'].map((title) => s.entry(title, '2027-08-01'));
+    s.services.intercept(CREATE, failure(429), 1);
+    await s.run({ pageIds: [renewed!, disabled!] });
+    s.page(renewed!).expires = '2028-08-01';
+    await s.action('setOverride', { pageId: disabled, override: { mode: 'disabled' } });
+    s.services.intercept(CREATE, failure(400), 1);
+    expect((await s.run({ pageIds: [refused!] })).summary).toBe('1 failed');
+    expect(s.state).toEqual({ baseline: expect.anything() });
+    expect((await s.run()).summary).toBe('Nothing to transfer');
   });
 
   it('does not transfer a renewed entry early in a follow-up', async () => {

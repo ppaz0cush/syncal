@@ -10,7 +10,7 @@ import {
 } from '../../src/shared/automations/notion-expiration-reminder';
 import { zonedToInstant } from '../../src/shared/time';
 import { notionExpirationReminder as definition } from '../../src/worker/automations/notion-expiration-reminder';
-import type { AutomationContext, RunItemInput, RunOutcome } from '../../src/worker/platform/definitions';
+import type { AutomationContext, IntegrationDefinition, RunItemInput, RunOutcome } from '../../src/worker/platform/definitions';
 import { EffectLedger } from '../../src/worker/platform/effects';
 import { AppError, type IntegrationError } from '../../src/worker/platform/errors';
 import { CallBudget } from '../../src/worker/platform/http';
@@ -36,7 +36,7 @@ export class Scenario {
   readonly notion = this.services.notion;
   readonly ticktick = this.services.ticktick;
   readonly effects = new EffectLedger(env.DB, this.automationId, () => this.now);
-  readonly connections = new Map([
+  readonly connections = new Map<string, { integrationId: string; token: string; credentialsSetAt?: number }>([
     [NOTION, { integrationId: 'notion', token: NOTION_TOKEN }],
     [TICKTICK, { integrationId: 'ticktick', token: TICKTICK_TOKEN }],
   ]);
@@ -75,6 +75,23 @@ export class Scenario {
 
   context(): AutomationContext<NerConfig> {
     const budget = new CallBudget(this.calls);
+    const open = async <Client>(integration: IntegrationDefinition<Client>, connectionId: string) => {
+      const connection = this.connections.get(connectionId);
+      if (connection?.integrationId !== integration.id) {
+        throw new AppError('connection_missing', `The ${integration.name} connection does not exist.`, 409);
+      }
+      const client = integration.createClient(
+        { token: connection.token },
+        {
+          env,
+          budget,
+          now: () => this.now,
+          timeZone: this.timeZone,
+          onError: async (error) => void this.connectionErrors.push(error),
+        },
+      );
+      return { client, credentialsSetAt: connection.credentialsSetAt ?? 0 };
+    };
     return {
       automationId: this.automationId,
       config: this.config,
@@ -83,22 +100,8 @@ export class Scenario {
       db: env.DB,
       budget,
       effects: this.effects,
-      connect: async (integration, connectionId) => {
-        const connection = this.connections.get(connectionId);
-        if (connection?.integrationId !== integration.id) {
-          throw new AppError('connection_missing', `The ${integration.name} connection does not exist.`, 409);
-        }
-        return integration.createClient(
-          { token: connection.token },
-          {
-            env,
-            budget,
-            now: () => this.now,
-            timeZone: this.timeZone,
-            onError: async (error) => void this.connectionErrors.push(error),
-          },
-        );
-      },
+      connect: async (integration, connectionId) => (await open(integration, connectionId)).client,
+      open,
       getState: async () => structuredClone(this.state),
       setState: async (patch) => {
         for (const [key, value] of Object.entries(JSON.parse(JSON.stringify(patch)) as Record<string, unknown>)) {

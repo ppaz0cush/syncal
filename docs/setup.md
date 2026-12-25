@@ -32,7 +32,8 @@ The token gives full access to your TickTick account. You can revoke it in TickT
 4. Enable the automation. The app shows the first run's tasks again before it starts.
 
 Entries that expired before the first use are skipped, so old entries do not flood TickTick. To include some of them, set
-**Ignore entries that expired before** to an earlier date.
+**Ignore entries that expired before** to an earlier date. Choosing another database or expiration property counts as a
+first use again.
 
 ## How reminders behave
 
@@ -40,6 +41,9 @@ Entries that expired before the first use are skipped, so old entries do not flo
   deleting the task does not create another one. A new expiration date does.
 - The task is due on the day it is created, so it appears in Today. If the app missed some days, it catches up.
 - After that the task is yours. The app never changes it and never writes to Notion.
+- One exception to "once": if TickTick did not confirm a new task, the app looks for it about 10 minutes later. It cannot
+  find a task that you deleted before that, or moved to another list and also left without a date or postponed by about
+  two weeks. Such a task is created again.
 
 ## Troubleshooting
 
@@ -49,7 +53,7 @@ Entries that expired before the first use are skipped, so old entries do not flo
 | The database is not in the list | Add the integration to the database in Notion (step 2.3), then reload the list. |
 | "No longer exists in Notion" | A configured property was deleted. Choose another one in the setup. |
 | A task shows up on another day | Compare the time zone in **Settings** with the one in TickTick. The connection test does this too. |
-| A transfer is **Unconfirmed** | TickTick did not answer clearly, so the task may or may not exist. The app checks this after about 10 minutes and never creates a second task on a guess. If it cannot find out, look in TickTick and choose **The task exists** or **Create it again**. |
+| A transfer is **Unconfirmed** | TickTick did not answer clearly, so the task may or may not exist. The app checks this after about 10 minutes and never creates a second task on a guess. If it cannot find out, look in TickTick and choose **The task exists** or **Create it again**. This is also needed after the token or the connection was replaced, because the task could be in another account. |
 | A run was interrupted | It continues by itself. Finished transfers are not repeated. |
 | Nothing runs | Check that the automation is enabled and that nothing is missing in its setup. **History** shows errors. |
 | Password forgotten | See [deployment.md](deployment.md#reset-the-password). |

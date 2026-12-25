@@ -94,7 +94,10 @@ export const runQuery = (id: string) =>
 
 /** Stores the answer of a change to one automation and refreshes the overview. */
 export function storeAutomation(automation: AutomationDetail): void {
-  queryClient.setQueryData(keys.automation(automation.id), automation);
+  const queryKey = keys.automation(automation.id);
+  queryClient.setQueryData(queryKey, automation);
+  // A request that started before the change would bring back the old state.
+  if (queryClient.isFetching({ queryKey }) > 0) void queryClient.invalidateQueries({ queryKey });
   void queryClient.invalidateQueries({ queryKey: keys.automations });
 }
 

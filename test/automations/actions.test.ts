@@ -67,7 +67,7 @@ describe('preview', () => {
 
 describe('enabling', () => {
   it('fixes the first use, so that nothing is lost until the first run', async () => {
-    await notionExpirationReminder.onEnable!(s.context());
+    await notionExpirationReminder.onActivate!(s.context());
     s.entry('Domain', '2027-01-04');
     s.goTo('2027-01-06');
     await s.run();
@@ -75,9 +75,9 @@ describe('enabling', () => {
   });
 
   it('keeps the first use when it is enabled again', async () => {
-    await notionExpirationReminder.onEnable!(s.context());
+    await notionExpirationReminder.onActivate!(s.context());
     s.goTo('2027-02-01');
-    await notionExpirationReminder.onEnable!(s.context());
+    await notionExpirationReminder.onActivate!(s.context());
     expect((await s.list()).baseline).toBe('2027-01-03');
   });
 });

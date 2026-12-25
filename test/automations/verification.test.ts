@@ -130,13 +130,33 @@ describe('an unconfirmed task that exists', () => {
     expect(creates()).toBe(1);
   });
 
-  describe('after the TickTick connection used for it was replaced, for example by a restore', () => {
-    beforeEach(() => {
-      const connection = s.connections.get(TICKTICK)!;
-      s.connections.delete(TICKTICK);
-      s.connections.set('new', connection);
-      s.config = { ...s.config, tickTickConnectionId: 'new' };
-    });
+  it('is not created again while the inbox cannot be read, unless TickTick has no such list', async () => {
+    const INBOX = 'GET ticktick/project/inbox/data';
+    // The user removed the date and moved the task back to the inbox, where only this lookup can find it.
+    for (const route of [UNDONE, FILTER, COMPLETED]) s.services.intercept(route, () => json([]));
+    s.services.intercept(INBOX, failure(500));
+    expect((await s.run()).summary).toBe('1 unclear');
+    expect(creates()).toBe(1);
+
+    s.services.clearInterceptors();
+    s.ticktick.tasks.length = 0;
+    s.services.intercept(INBOX, failure(404));
+    expect((await s.run()).summary).toBe('1 task created');
+  });
+
+  describe.each([
+    [
+      'connection used for it was replaced, for example by a restore',
+      () => {
+        const connection = s.connections.get(TICKTICK)!;
+        s.connections.delete(TICKTICK);
+        s.connections.set('new', connection);
+        s.config = { ...s.config, tickTickConnectionId: 'new' };
+      },
+    ],
+    ['token was replaced', () => void (s.connections.get(TICKTICK)!.credentialsSetAt = s.now)],
+  ])('after the TickTick %s', (_, replace) => {
+    beforeEach(replace);
 
     it('is found in the selected account', async () => {
       expect((await s.run()).summary).toBe('1 task from an earlier run confirmed');

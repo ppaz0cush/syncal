@@ -1,4 +1,5 @@
 import type { RunOutcome } from './definitions';
+import type { EffectLedger } from './effects';
 import { IntegrationError } from './errors';
 
 export type FollowUpRequest = NonNullable<RunOutcome['followUp']>;
@@ -43,4 +44,10 @@ export function followUpForError(error: unknown, now: number): FollowUpRequest |
     default:
       return undefined;
   }
+}
+
+/** The follow-up for a run that threw anything else: unclear operations still have to be checked. */
+export async function followUpForUnresolved(effects: EffectLedger): Promise<FollowUpRequest | undefined> {
+  const times = (await effects.listUnresolved()).map(({ verifyAfter }) => verifyAfter ?? 0);
+  return times.length > 0 ? { kind: 'verify', notBefore: Math.max(...times) } : undefined;
 }

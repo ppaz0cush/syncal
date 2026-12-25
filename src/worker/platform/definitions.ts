@@ -47,6 +47,12 @@ export interface IntegrationDefinition<Client = unknown> {
 
 // --- Automations ----------------------------------------------------------------------------------
 
+export interface OpenConnection<Client> {
+  client: Client;
+  /** Changes when the credentials are replaced. The new ones can belong to another account. */
+  credentialsSetAt: number;
+}
+
 export interface AutomationContext<Config> {
   automationId: string;
   config: Config;
@@ -58,6 +64,8 @@ export interface AutomationContext<Config> {
   effects: EffectLedger;
   /** Opens a client for a saved connection. Throws AppError when it is missing or of another integration. */
   connect: <Client>(integration: IntegrationDefinition<Client>, connectionId: string) => Promise<Client>;
+  /** Like `connect`, for writes that may have to be looked up later in the same account. */
+  open: <Client>(integration: IntegrationDefinition<Client>, connectionId: string) => Promise<OpenConnection<Client>>;
   /** Internal state that is not user configuration. `setState` merges top-level keys; null removes a key. */
   getState: () => Promise<Record<string, unknown>>;
   setState: (patch: Record<string, unknown>) => Promise<void>;
@@ -118,7 +126,8 @@ export interface AutomationDefinition<Config = unknown> {
   connectionIds: (config: Config) => string[];
   /** What is still missing before the automation can run. Local checks only: this runs on every page load. */
   readiness: (config: Config) => ReadinessIssue[];
-  onEnable?: (ctx: AutomationContext<Config>) => Promise<void>;
+  /** Called before the automation is enabled, and after the configuration of an enabled one was changed. */
+  onActivate?: (ctx: AutomationContext<Config>) => Promise<void>;
   /** Validates the optional `input` of a manual run. Without it, runs accept no input. */
   runInput?: z.ZodType;
   /**

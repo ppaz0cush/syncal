@@ -13,7 +13,7 @@ import {
 import { createContext } from './context';
 import type { RunItemInput, RunOutcome } from './definitions';
 import { AppError, logUnexpected, toSafeError } from './errors';
-import { followUpForError, planFollowUp, type FollowUpRequest } from './follow-up';
+import { followUpForError, followUpForUnresolved, planFollowUp, type FollowUpRequest } from './follow-up';
 import { toRpcResult, type RpcResult } from './rpc';
 import { addItem, enqueue, findRunning, finishRun, nextDue, takeNext, type RunResult } from './run-queue';
 import { countItems, requireRetryable, type RunRow } from './runs';
@@ -83,7 +83,7 @@ export class AutomationRunner extends DurableObject<Env> {
       if (row.enabled) return null;
       if (!config || issues.length > 0) throw notReady(issues);
       const { timeZone } = await loadSettings(this.env.DB);
-      await definition.onEnable?.(createContext(this.env, automation, config.value, timeZone));
+      await definition.onActivate?.(createContext(this.env, automation, config.value, timeZone));
 
       const now = Date.now();
       const { meta } = await this.env.DB.prepare(
@@ -250,12 +250,13 @@ export class AutomationRunner extends DurableObject<Env> {
       return;
     }
 
+    const ctx = createContext(this.env, automation, config.value, timeZone);
     let seq = 0;
     let result: RunResult;
     let followUp: FollowUpRequest | undefined;
     try {
       const outcome = await definition.run({
-        ...createContext(this.env, automation, config.value, timeZone),
+        ...ctx,
         run: { id: run.id, trigger: run.trigger, input: run.input === null ? undefined : parseJson(run.input) },
         recordItem: async (item: RunItemInput) => {
           await addItem(this.env.DB, run.id, seq++, item);
@@ -268,7 +269,7 @@ export class AutomationRunner extends DurableObject<Env> {
     } catch (error) {
       logUnexpected(`${this.id}.run`, error);
       result = { status: 'failed', summary: null, counts, error: toSafeError(error) };
-      followUp = followUpForError(error, Date.now());
+      followUp = followUpForError(error, Date.now()) ?? (await followUpForUnresolved(ctx.effects));
     }
     await this.finish(run, result, followUp, row.follow_up_attempts, enabled);
   }

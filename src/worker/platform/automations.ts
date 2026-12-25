@@ -4,7 +4,7 @@ import { automationRegistry } from '../automations/registry';
 import type { Env } from '../env';
 import type { AutomationDefinition } from './definitions';
 import { AppError, logUnexpected } from './errors';
-import { parseInput, parseJson } from './validation';
+import { parseJson } from './validation';
 
 export interface AutomationRow {
   id: string;
@@ -40,7 +40,7 @@ const CONFIG_NEWER: ReadinessIssue = {
 export const notReady = (issues: ReadinessIssue[]) =>
   new AppError('not_ready', 'The automation is not ready to run. Complete its configuration first.', 409, issues);
 
-const configNewer = () => new AppError(CONFIG_NEWER.code, CONFIG_NEWER.message, 409);
+export const configNewer = () => new AppError(CONFIG_NEWER.code, CONFIG_NEWER.message, 409);
 
 export const isNewer = ({ row, definition }: Automation) => row.config_version > definition.configVersion;
 
@@ -192,7 +192,10 @@ export function usesConnection({ definition, row, config }: Automation, connecti
   return row.config.includes(connectionId);
 }
 
-/** Changes nothing when the automation is enabled and the configuration is not `ready`. */
+/**
+ * Changes nothing when the automation is enabled and the configuration is not `ready`. Returns whether the automation is
+ * enabled: then its `onActivate` has to follow.
+ */
 export function configStatement(
   db: D1Database,
   definition: AutomationDefinition<any>,
@@ -202,21 +205,10 @@ export function configStatement(
   return db
     .prepare(
       `UPDATE automations SET config = ?2, config_version = ?3, updated_at = ?4
-       WHERE id = ?1 AND config_version <= ?3 AND (enabled = 0 OR ?5 = 1)`,
+       WHERE id = ?1 AND config_version <= ?3 AND (enabled = 0 OR ?5 = 1)
+       RETURNING enabled`,
     )
     .bind(definition.type, JSON.stringify(config), definition.configVersion, Date.now(), ready ? 1 : 0);
-}
-
-export async function saveConfig(env: Env, id: string, input: unknown): Promise<void> {
-  const automation = await loadAutomation(env, id);
-  const { definition } = automation;
-  if (isNewer(automation)) throw configNewer();
-
-  const config = parseInput(definition.configSchema, input, 'config');
-  const { results } = await env.DB.prepare('SELECT id FROM connections').all<{ id: string }>();
-  const issues = checkConfig(definition, config, new Set(results.map((connection) => connection.id)));
-  const { meta } = await configStatement(env.DB, definition, config, issues.length === 0).run();
-  if (meta.changes === 0) throw issues.length > 0 ? notReady(issues) : configNewer();
 }
 
 /** `nextRunAt` is ignored while the automation is disabled. */

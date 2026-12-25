@@ -161,6 +161,26 @@ describe('use by automations', () => {
     expect(run).toMatchObject({ status: 'success', summary: 'Used the-second-account' });
   });
 
+  it('tells apart the credentials before and after a replacement', async () => {
+    const mailbox = fakeIntegration();
+    const seen: number[] = [];
+    fakeAutomation({
+      run: async (ctx) => {
+        seen.push((await ctx.open(mailbox, ctx.config.connectionId)).credentialsSetAt);
+        return { summary: 'Opened' };
+      },
+    });
+    const { id } = (await connect()).body;
+    await useConnection(id);
+    for (const change of [{}, { name: 'Renamed' }, { credentials: { token: 'other', server: 'mail.test' } }]) {
+      advance(HOUR);
+      await call('PATCH', `/connections/${id}`, change);
+      await call('POST', '/automations/greeter/run');
+      await runAlarm('greeter');
+    }
+    expect(seen).toEqual([START, START, START + 3 * HOUR]);
+  });
+
   it('refuses a connection of another integration', async () => {
     const mailbox = fakeIntegration();
     fakeIntegration({ id: 'other', name: 'Other' });

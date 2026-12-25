@@ -60,7 +60,8 @@ stateDiagram-v2
 - `done` is final. Nothing deletes or changes these rows, not even the history cleanup.
 - An unclear operation is checked after 10 minutes, so that a late request cannot arrive after the check. The reminder
   searches the open, completed and dismissed tasks for the Notion link and the expiration date in the description.
-- If the search cannot decide, nothing is repeated. The user decides in the app.
+- If the search cannot decide, nothing is repeated. The user decides in the app. This includes a search that finds nothing
+  after the connection or its token was replaced, because the task could be in the previous account.
 
 ## Data
 

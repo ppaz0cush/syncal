@@ -6,7 +6,8 @@ import {
   type AutomationDetail,
 } from '../../shared/api';
 import type { Env } from '../env';
-import { loadAutomation, loadAutomations, saveConfig, toDetail, toSummary } from '../platform/automations';
+import { loadAutomation, loadAutomations, toDetail, toSummary } from '../platform/automations';
+import { saveConfig } from '../platform/configuration';
 import { unwrap } from '../platform/rpc';
 import { runnerFor } from '../platform/runners';
 import { latestRuns } from '../platform/runs';

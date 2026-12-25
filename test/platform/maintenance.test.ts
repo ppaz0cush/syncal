@@ -122,7 +122,7 @@ describe('key rotation', () => {
 
     const newKeyOnly: Env = { ...env, ENCRYPTION_KEY: key(9) };
     const id = await env.DB.prepare(`SELECT id FROM connections WHERE name = 'second'`).first<string>('id');
-    const client = await openClient(newKeyOnly, fakeIntegration(), id!, { budget: new CallBudget(), timeZone: 'UTC' });
+    const { client } = await openClient(newKeyOnly, fakeIntegration(), id!, { budget: new CallBudget(), timeZone: 'UTC' });
     expect(client.token).toBe('second');
     expect(log).not.toHaveBeenCalled();
   });

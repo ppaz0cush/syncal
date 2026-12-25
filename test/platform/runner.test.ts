@@ -343,6 +343,20 @@ describe('follow-up runs', () => {
     expect(await automation()).toMatchObject({ followUpAt: null, lastRun: { status: 'failed' } });
   });
 
+  it('still checks unclear operations when only the user can fix the problem of the run', async () => {
+    fakeAutomation({
+      run: async (ctx) => {
+        const perform = () => Promise.reject(new Error('No answer'));
+        await ctx.effects.executeOnce('greeting', { request: null, perform });
+        advance(5 * MINUTE);
+        throw serviceError('auth');
+      },
+    });
+    await start();
+    await runAlarm(ID);
+    expect((await automation()).followUpAt).toBe(START + 15 * MINUTE);
+  });
+
   it('continues after a minute as long as there is progress', async () => {
     let status: 'success' | 'failed' = 'success';
     fakeAutomation({

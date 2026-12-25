@@ -18,9 +18,9 @@ import {
   type TickTickTask,
 } from '../../integrations/ticktick/client';
 import { dayOf, startOfDay } from '../../integrations/ticktick/dates';
-import type { AutomationContext } from '../../platform/definitions';
+import type { AutomationContext, OpenConnection } from '../../platform/definitions';
 import type { EffectLookup, EffectRecord, ExecuteOutcome } from '../../platform/effects';
-import { AppError, logUnexpected } from '../../platform/errors';
+import { AppError, IntegrationError, logUnexpected } from '../../platform/errors';
 import type { TransferCandidate } from './evaluation';
 
 type Context = AutomationContext<NerConfig>;
@@ -34,6 +34,7 @@ const localDate = z.string().refine(isLocalDate);
 export const transferRequestSchema = z.object({
   /** The TickTick account in which an unclear attempt has to be looked up. */
   connectionId: z.string().min(1),
+  credentialsSetAt: z.number().optional(),
   pageId: z.string().min(1),
   expiresOn: localDate,
   title: z.string(),
@@ -97,7 +98,7 @@ export async function listUnresolvedTransfers(ctx: Context): Promise<UnresolvedT
 
 export async function transferEntry(
   ctx: Context,
-  ticktick: TickTickClient,
+  { client: ticktick, credentialsSetAt }: OpenConnection<TickTickClient>,
   connectionId: string,
   entry: TransferCandidate,
 ): Promise<{ outcome: ExecuteOutcome<TransferResult>; dueOn: LocalDate }> {
@@ -106,6 +107,7 @@ export async function transferEntry(
   const task = buildTask(entry, entry.expiresOn, today);
   const request: TransferRequest = {
     connectionId,
+    credentialsSetAt,
     pageId: entry.pageId,
     expiresOn: entry.expiresOn,
     title: entry.title,
@@ -148,7 +150,10 @@ export async function checkCreatedTask(
 /**
  * Looks for the task of an unclear attempt in every place where it can be by now: still open, moved to a later day,
  * moved to another list, completed, or marked as "won't do". It only reports a task as absent if all lookups succeeded
- * and none of them was cut off. Transfers of the same day share the fetched lists.
+ * and none of them was cut off. Reading the inbox is an extra that TickTick may not support. No lookup finds a task that
+ * was deleted, or that was moved to another list and also lost its date or got one after the range of `listUndone`.
+ *
+ * Transfers of the same day share the fetched lists.
  */
 export function createTransferLookup(ctx: Context): EffectLookup<unknown, TransferResult> {
   const fetched = new Map<string, Promise<TickTickTask[]>>();
@@ -167,7 +172,7 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
       throw new AppError('transfer_unverifiable', 'The details of this attempt cannot be read. Check TickTick yourself.');
     }
     const { createdOn, expiresOn, url } = request;
-    const { ticktick, connectionId } = await openForLookup(ctx, request.connectionId);
+    const { client: ticktick, credentialsSetAt, connectionId } = await openForLookup(ctx, request.connectionId);
 
     const yesterday = startOfDay(addDays(createdOn, -1), ctx.timeZone);
     const dayAfterTomorrow = startOfDay(addDays(createdOn, 2), ctx.timeZone);
@@ -196,9 +201,10 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
     for (const source of sources) {
       let tasks: TickTickTask[];
       try {
-        tasks = await fetchOnce([connectionId, createdOn, source.name].join(' '), source.fetch);
+        tasks = await fetchOnce([connectionId, credentialsSetAt, createdOn, source.name].join(' '), source.fetch);
       } catch (error) {
-        if (!source.optional) problem ??= error;
+        const unsupported = error instanceof IntegrationError && error.kind === 'not_found';
+        if (!source.optional || !unsupported) problem ??= error;
         continue;
       }
       const match = tasks.find((task) => matchesTask(textOf(task), url, expiresOn));
@@ -213,10 +219,10 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
       }
     }
     if (problem !== null) throw problem;
-    if (connectionId !== request.connectionId) {
+    if (connectionId !== request.connectionId || credentialsSetAt !== request.credentialsSetAt) {
       throw new AppError(
         'account_unknown',
-        'The TickTick connection of this attempt was removed. The task is not in the selected account, but it may be in another account. Check TickTick and decide yourself.',
+        'The TickTick connection of this attempt was removed or its token was replaced. The task is not in the current account, but it may be in another account. Check TickTick and decide yourself.',
       );
     }
     return null;
@@ -230,14 +236,14 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
 async function openForLookup(
   ctx: Context,
   original: string,
-): Promise<{ ticktick: TickTickClient; connectionId: string }> {
+): Promise<OpenConnection<TickTickClient> & { connectionId: string }> {
   try {
-    return { ticktick: await ctx.connect(tickTickIntegration, original), connectionId: original };
+    return { ...(await ctx.open(tickTickIntegration, original)), connectionId: original };
   } catch (error) {
     const selected = ctx.config.tickTickConnectionId;
     const removed = error instanceof AppError && error.code === 'connection_missing';
     if (!removed || !selected || selected === original) throw error;
-    return { ticktick: await ctx.connect(tickTickIntegration, selected), connectionId: selected };
+    return { ...(await ctx.open(tickTickIntegration, selected)), connectionId: selected };
   }
 }
 

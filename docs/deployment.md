@@ -61,19 +61,35 @@ rollback to a version from before a Durable Object class was added or removed.
 
 ### Restore the database after bad data
 
-An older state of the database does not know the transfers made since then, and would repeat them. So:
+An older state of the database does not know the transfers made since then, and would repeat them. It can also have the
+automations switched on and a run waiting. So nothing may run between the restore and the import:
 
-1. Switch the automations off and export the data in the app.
-2. `npx wrangler d1 time-travel restore syncal --timestamp=<time, for example 2027-01-10T08:00:00Z>`
-3. Switch the automations off again, because the old state may have them switched on. Do this before the next scheduled
-   run.
-4. Import the export from step 1. Importing adds the missing transfer records and never removes any.
+1. Switch the automations off, wait until **History** shows no queued or running run, and export the data. A run that has
+   already started still finishes, and the export has to contain its transfers.
+2. Restore and immediately switch everything off in the older state. Start this between minute 30 and minute 10 of an
+   hour, because the hourly check at minute 23 starts overdue runs:
+
+   ```sh
+   npx wrangler d1 time-travel restore syncal --timestamp=<time, for example 2027-01-10T08:00:00Z> &&
+   npx wrangler d1 execute syncal --remote --command "
+     UPDATE automations SET enabled = 0, next_run_at = NULL, follow_up_at = NULL, follow_up_input = NULL;
+     DELETE FROM runs WHERE status IN ('queued', 'running');
+     DELETE FROM sessions;"
+   ```
+
+3. If the restored time is before the last update of the app, run `npm run db:migrate:remote`.
+4. Sign in and import the export from step 1. Importing adds the missing transfer records and never removes any.
 5. Check **Preview next run**, then switch the automations on.
+
+If the second command fails, repeat it before anything else.
 
 ### Move to a new account or database
 
-Deploy as above, sign in, add the connections again, and import the export file. Then select the connections in the
-setup, check the preview and enable the automation. Imported automations are never enabled automatically.
+1. In the old app, switch the automations off, wait until **History** shows no queued or running run, then export the
+   data. Otherwise both apps create tasks.
+2. Deploy as above, sign in, add the connections again, and import the export file.
+3. Select the connections in the setup, check the preview and enable the automation. Imported automations are never
+   enabled automatically.
 
 ### Reset the password
 

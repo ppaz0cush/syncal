@@ -86,6 +86,7 @@ interface ImportPlan {
     ctx: AutomationContext<any>;
     effects: LedgerEntry[];
     importData?: () => Promise<unknown>;
+    activate?: () => Promise<void>;
   }[];
 }
 
@@ -102,7 +103,10 @@ async function applyImport(env: Env, plan: ImportPlan): Promise<void> {
     if (effects.length > 0) await ctx.effects.restoreEntries(effects);
   }
   if (plan.statements.length > 0) await env.DB.batch(plan.statements);
-  for (const { importData } of plan.modules) await importData?.();
+  for (const { importData, activate } of plan.modules) {
+    await importData?.();
+    await activate?.();
+  }
   await updateRunners(env, plan.timeZoneChanged ? 'reschedule' : 'sync');
 }
 
@@ -221,8 +225,9 @@ async function planAutomation(
 
   const { data } = imported;
   const { importData } = definition;
+  const activate = row.enabled ? async () => definition.onActivate?.(ctx) : undefined;
   if (data === undefined || !importData) {
-    plan.modules.push({ ctx, effects });
+    plan.modules.push({ ctx, effects, activate });
     return;
   }
   try {
@@ -234,7 +239,7 @@ async function planAutomation(
     const path = `file.automations.${index}.data`;
     throw invalidInput(error.issues.map((issue) => ({ path: [path, ...issue.path].join('.'), message: issue.message })));
   }
-  plan.modules.push({ ctx, effects, importData: () => importData(ctx, data, { dryRun: false }) });
+  plan.modules.push({ ctx, effects, activate, importData: () => importData(ctx, data, { dryRun: false }) });
 }
 
 /** The entries that restoreEntries() would add or upgrade. */

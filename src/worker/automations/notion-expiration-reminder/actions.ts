@@ -16,6 +16,7 @@ import { defineAction, type AutomationAction, type AutomationContext } from '../
 import { AppError } from '../../platform/errors';
 import { describeProperty } from './entries';
 import { evaluateEntries, selectTransfers, type Evaluation } from './evaluation';
+import { isRequested, readRequests } from './requests';
 import { saveOverride } from './store';
 import { listUnresolvedTransfers, toManualResult, toTransferRecord } from './transfers';
 
@@ -47,7 +48,8 @@ export const actions: Record<keyof typeof nerActionInputs, AutomationAction<NerC
     nerActionInputs.preview,
     async (ctx: Context, { config = ctx.config }): Promise<NerPreview> => {
       const evaluation = await evaluateEntries(ctx, config, { all: true });
-      const tasks = selectTransfers(evaluation).selected.map((entry) => ({
+      const requests = await readRequests(ctx);
+      const tasks = selectTransfers(evaluation, (entry) => isRequested(requests, entry)).selected.map((entry) => ({
         pageId: entry.pageId,
         task: buildTask(entry, entry.expiresOn, evaluation.today),
       }));

@@ -25,7 +25,7 @@ export const notionExpirationReminder: AutomationDefinition<NerConfig> = {
   connectionIds: ({ notionConnectionId, tickTickConnectionId }) =>
     [notionConnectionId, tickTickConnectionId].filter((id) => id !== null),
   readiness: readinessIssues,
-  onEnable: ensureBaseline,
+  onActivate: ensureBaseline,
   runInput: nerRunInputSchema,
   retryInput,
   run: runReminder,

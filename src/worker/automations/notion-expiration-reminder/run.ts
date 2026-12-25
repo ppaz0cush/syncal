@@ -1,9 +1,8 @@
-import { z } from 'zod';
 import {
   canTransferNow,
+  MAX_TRANSFERS_PER_RUN,
   nerRunInputSchema,
   normalizePageId,
-  transferKey,
   type NerConfig,
 } from '../../../shared/automations/notion-expiration-reminder';
 import { formatDayMonthYear, toLocalTime } from '../../../shared/time';
@@ -11,23 +10,31 @@ import { tickTickIntegration } from '../../integrations/ticktick';
 import type { RunContext, RunOutcome } from '../../platform/definitions';
 import { SETTLE_MS } from '../../platform/effects';
 import { AppError, IntegrationError } from '../../platform/errors';
+import { followUpForError } from '../../platform/follow-up';
 import { MAX_ENTRIES } from './entries';
 import {
   evaluateEntries,
   hasExpiration,
+  keyOf,
   oldestFirst,
   selectTransfers,
   type Evaluation,
   type TransferCandidate,
 } from './evaluation';
 import { readinessIssues } from './readiness';
+import {
+  closeRequests,
+  hasRequests,
+  isRequested,
+  openRequests,
+  readRequests,
+  saveRequests,
+} from './requests';
 import { ensureBaseline } from './store';
 import { checkCreatedTask, createTransferLookup, describeTransfer, transferEntry } from './transfers';
 
 /** Creating a task and reading it back. */
 const REQUESTS_PER_TRANSFER = 2;
-
-const requestedSchema = z.array(z.string()).nullable().catch(null);
 
 type Context = RunContext<NerConfig>;
 
@@ -37,6 +44,8 @@ class Tally {
   failed = 0;
   skipped = 0;
   unclear = 0;
+  /** Keys of transfers that need no further run. */
+  readonly settled = new Set<string>();
   /** Earliest time at which every unclear transfer can be looked up. */
   verifyAfter = 0;
 
@@ -65,12 +74,14 @@ export async function runReminder(ctx: Context): Promise<RunOutcome> {
     throw new AppError('not_ready', 'The configuration is incomplete.', 409, issues);
   }
 
+  await ensureBaseline(ctx);
+  const chosen = await readChosen(ctx);
+
   const tally = new Tally();
   const reported = await settleEarlierTransfers(ctx, tally);
-
-  await ensureBaseline(ctx);
-  const plan = await planTransfers(ctx, tally, reported);
+  const plan = await planTransfers(ctx, tally, chosen, reported);
   const stop = await transferAll(ctx, tickTickConnectionId, plan.selected, tally);
+  await closeRequests(ctx, tally.settled);
 
   const notes: string[] = [];
   if (stop?.error) notes.push(`Stopped: ${stop.error.message}`);
@@ -95,6 +106,10 @@ export async function runReminder(ctx: Context): Promise<RunOutcome> {
         ? { followUp: { kind: 'continue' } }
         : { followUp: { kind: 'verify', notBefore: Math.max(tally.verifyAfter, ctx.now() + SETTLE_MS) } };
     }
+    const retry = stop && followUpForError(stop.cause, ctx.now());
+    if (retry?.kind === 'verify') {
+      return { followUp: { ...retry, notBefore: Math.max(retry.notBefore, tally.verifyAfter) } };
+    }
     if (!stop && (plan.untried > 0 || (plan.remaining > 0 && tally.created > 0))) {
       return { followUp: { kind: 'continue' } };
     }
@@ -103,9 +118,22 @@ export async function runReminder(ctx: Context): Promise<RunOutcome> {
   }
 }
 
+/** The entries that this run is limited to, or null for a normal run. */
+async function readChosen(ctx: Context): Promise<string[] | null> {
+  if (ctx.run.input === null || ctx.run.input === undefined) return null;
+  const chosen = [...new Set(nerRunInputSchema.parse(ctx.run.input).pageIds.map(normalizePageId))];
+  if (ctx.run.trigger === 'manual') {
+    // Before anything can fail, so that a later run knows that the user asked for them.
+    const { keys, pages } = await readRequests(ctx);
+    await saveRequests(ctx, { keys, pages: new Set([...pages, ...chosen]) });
+  }
+  return chosen;
+}
+
 /**
- * Finds out what became of transfers with an unclear outcome. Those that turn out to be missing are not reported here:
- * they are evaluated again like any other entry, because the entry may have changed since.
+ * Finds out what became of transfers with an unclear outcome, and returns the pages that the run history explains by
+ * that. Those that turn out to be missing are not among them: they are evaluated again like any other entry, because
+ * the entry may have changed since.
  */
 async function settleEarlierTransfers(ctx: Context, tally: Tally): Promise<Set<string>> {
   const reported = new Set<string>();
@@ -142,60 +170,67 @@ interface Plan {
   truncated: boolean;
 }
 
-async function planTransfers(ctx: Context, tally: Tally, reported: Set<string>): Promise<Plan> {
-  if (ctx.run.input === null || ctx.run.input === undefined) {
-    const evaluation = await evaluateEntries(ctx, ctx.config, { all: false });
-    const { selected, remaining } = selectTransfers(evaluation);
-    return {
-      selected,
-      remaining: remaining.length,
-      untried: remaining.filter((entry) => entry.status === 'due').length,
-      truncated: evaluation.truncated,
-    };
+/** `chosen` is null for a normal run, which handles everything that is due or requested. */
+async function planTransfers(
+  ctx: Context,
+  tally: Tally,
+  chosen: string[] | null,
+  reported: Set<string>,
+): Promise<Plan> {
+  const requests = await readRequests(ctx);
+  const isWanted = (entry: TransferCandidate) => isRequested(requests, entry);
+  if (!chosen && !hasRequests(requests)) {
+    return toPlan(await evaluateEntries(ctx, ctx.config, { all: false }), isWanted);
   }
 
-  const pageIds = [...new Set(nerRunInputSchema.parse(ctx.run.input).pageIds.map(normalizePageId))];
-  const requested = await readRequested(ctx);
-  // The chosen entries may expire at any time, so all entries are read.
+  // Requested entries may expire at any time, so all entries are read.
+  const transfers = chosen?.length ?? Math.min(requests.keys.size + requests.pages.size, MAX_TRANSFERS_PER_RUN);
   const evaluation = await evaluateEntries(ctx, ctx.config, {
     all: true,
-    reservedRequests: pageIds.length * REQUESTS_PER_TRANSFER,
+    reservedRequests: transfers * REQUESTS_PER_TRANSFER,
   });
-  const selected = await selectRequested(ctx, evaluation, { pageIds, requested }, tally, reported);
-  if (requested === null) await ctx.setState({ requested: selected.map(keyOf) });
+  const open = openRequests(requests, evaluation);
+  if (!chosen) {
+    await saveRequests(ctx, open);
+    return toPlan(evaluation, isWanted);
+  }
+  const selected = await selectChosen(ctx, evaluation, { chosen, isWanted }, tally, reported);
+  await saveRequests(ctx, { ...open, keys: new Set([...open.keys, ...selected.map(keyOf)]) });
   // A cut-off list only matters if an entry could not be found, which is reported on the entry.
   return { selected: selected.toSorted(oldestFirst), remaining: 0, untried: 0, truncated: false };
 }
 
-/**
- * The transfers that the user asked for, or null for the current ones of all given pages. Retries and follow-ups get
- * page ids too, but if an expiration date has changed since, that is another transfer, which waits for its own date.
- */
-async function readRequested(ctx: Context): Promise<string[] | null> {
-  if (ctx.run.trigger === 'follow_up') return requestedSchema.parse((await ctx.getState()).requested);
-  const requested = ctx.run.trigger === 'retry' ? [] : null;
-  await ctx.setState({ requested });
-  return requested;
+function toPlan(evaluation: Evaluation, isWanted: (entry: TransferCandidate) => boolean): Plan {
+  const { selected, remaining } = selectTransfers(evaluation, isWanted);
+  return {
+    selected,
+    remaining: remaining.length,
+    untried: remaining.filter((entry) => entry.status !== 'failed').length,
+    truncated: evaluation.truncated,
+  };
 }
 
-async function selectRequested(
+/**
+ * Retries and follow-ups get page ids too, but if an expiration date has changed since the user chose the entry, that is
+ * another transfer, which waits for its own date.
+ */
+async function selectChosen(
   ctx: Context,
   { entries, truncated }: Evaluation,
-  { pageIds, requested }: { pageIds: string[]; requested: string[] | null },
+  { chosen, isWanted }: { chosen: string[]; isWanted: (entry: TransferCandidate) => boolean },
   tally: Tally,
   reported: Set<string>,
 ): Promise<TransferCandidate[]> {
-  const isWanted = (entry: TransferCandidate) =>
-    requested === null ||
-    requested.includes(keyOf(entry)) ||
-    entry.status === 'due' ||
-    entry.transfer?.state === 'failed';
-
   const byId = new Map(entries.map((entry) => [entry.pageId, entry]));
   const selected: TransferCandidate[] = [];
-  for (const pageId of pageIds) {
+  for (const pageId of chosen) {
     const entry = byId.get(pageId);
-    if (entry && hasExpiration(entry) && canTransferNow(entry) && isWanted(entry)) {
+    if (
+      entry &&
+      hasExpiration(entry) &&
+      canTransferNow(entry) &&
+      (isWanted(entry) || entry.status === 'due' || entry.transfer?.state === 'failed')
+    ) {
       selected.push(entry);
       continue;
     }
@@ -215,13 +250,9 @@ async function selectRequested(
   return selected;
 }
 
-function keyOf(entry: TransferCandidate): string {
-  return transferKey(entry.pageId, entry.expiresOn);
-}
-
 type Stop =
   | { kind: 'budget'; untouched: number; error?: undefined }
-  | { kind: 'rejected'; untouched: number; error: { code: string; message: string } };
+  | { kind: 'rejected'; untouched: number; error: { code: string; message: string }; cause: unknown };
 
 /** Returns why it stopped early, or null when every entry was handled. */
 async function transferAll(
@@ -231,20 +262,21 @@ async function transferAll(
   tally: Tally,
 ): Promise<Stop | null> {
   if (entries.length === 0) return null;
-  const ticktick = await ctx.connect(tickTickIntegration, connectionId);
+  const connection = await ctx.open(tickTickIntegration, connectionId);
 
   for (const [index, entry] of entries.entries()) {
     const untouched = entries.length - index;
     if (ctx.budget.remaining < REQUESTS_PER_TRANSFER) return { kind: 'budget', untouched };
 
-    const { outcome, dueOn } = await transferEntry(ctx, ticktick, connectionId, entry);
+    const { outcome, dueOn } = await transferEntry(ctx, connection, connectionId, entry);
     const item = { key: entry.pageId, title: entry.title, url: entry.url };
     const expiry = `Expires ${formatDayMonthYear(entry.expiresOn)}.`;
     switch (outcome.status) {
       case 'done': {
+        tally.settled.add(keyOf(entry));
         if (outcome.replayed) break;
         tally.created++;
-        const warning = await checkCreatedTask(ctx, ticktick, outcome.result, { dueOn, url: entry.url });
+        const warning = await checkCreatedTask(ctx, connection.client, outcome.result, { dueOn, url: entry.url });
         const message = `${expiry} Task created, due ${formatDayMonthYear(dueOn)}.`;
         await ctx.recordItem({ ...item, status: 'success', message: warning ? `${message} ${warning}` : message });
         break;
@@ -253,7 +285,10 @@ async function transferAll(
         const kind = outcome.cause instanceof IntegrationError ? outcome.cause.kind : null;
         if (kind === 'budget') return { kind: 'budget', untouched };
         // It would fail for every other entry as well. They stay as they are and are due in the next run.
-        if (kind === 'auth' || kind === 'permission') return { kind: 'rejected', untouched, error: outcome.error };
+        if (kind === 'auth' || kind === 'permission' || kind === 'rate_limited') {
+          return { kind: 'rejected', untouched, error: outcome.error, cause: outcome.cause };
+        }
+        tally.settled.add(keyOf(entry));
         tally.failed++;
         await ctx.recordItem({ ...item, status: 'failed', message: `${expiry} ${outcome.error.message}` });
         break;

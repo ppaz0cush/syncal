@@ -1,5 +1,6 @@
 /** Turns Notion entries into decisions. The table, the preview and the run all go through this file. */
 import {
+  canTransferNow,
   evaluateEntry,
   isTransferable,
   MAX_TRANSFERS_PER_RUN,
@@ -78,11 +79,14 @@ export function hasExpiration(entry: EvaluatedEntry): entry is TransferCandidate
  * one run, entries that have not been tried yet go before failed ones. Otherwise, entries that fail every time could
  * keep all others from ever being transferred.
  */
-export function selectTransfers({ entries, today }: Pick<Evaluation, 'entries' | 'today'>): {
-  selected: TransferCandidate[];
-  remaining: TransferCandidate[];
-} {
-  const candidates = entries.filter((entry) => isTransferable(entry, today)).filter(hasExpiration);
+export function selectTransfers(
+  { entries, today }: Pick<Evaluation, 'entries' | 'today'>,
+  /** Whether the user asked for this entry, whatever its transfer date is. */
+  isRequested: (entry: TransferCandidate) => boolean,
+): { selected: TransferCandidate[]; remaining: TransferCandidate[] } {
+  const candidates = entries
+    .filter(hasExpiration)
+    .filter((entry) => isTransferable(entry, today) || (isRequested(entry) && canTransferNow(entry)));
   const byPriority = candidates.toSorted(
     (a, b) => Number(a.status === 'failed') - Number(b.status === 'failed') || oldestFirst(a, b),
   );
@@ -90,6 +94,10 @@ export function selectTransfers({ entries, today }: Pick<Evaluation, 'entries' |
     selected: byPriority.slice(0, MAX_TRANSFERS_PER_RUN).toSorted(oldestFirst),
     remaining: byPriority.slice(MAX_TRANSFERS_PER_RUN),
   };
+}
+
+export function keyOf(entry: TransferCandidate): string {
+  return transferKey(entry.pageId, entry.expiresOn);
 }
 
 export function oldestFirst(a: TransferCandidate, b: TransferCandidate): number {

@@ -167,6 +167,18 @@ describe('merging', () => {
     expect(await alarmOf('greeter')).toBe(START + HOUR);
   });
 
+  it('prepares an enabled automation for the new configuration, after its data was added', async () => {
+    const prepared: unknown[] = [];
+    withNotes({ onActivate: async (ctx) => void prepared.push([ctx.config.greeting, (await ctx.getState()).notes]) });
+    const other = file({ config: { greeting: 'Welcome', connectionId: '' }, data: ['a note'] });
+    await load(other, true);
+    await call('POST', '/automations/greeter/enable');
+    await load(other, true);
+    expect(prepared).toEqual([['Hello', undefined]]);
+    await load(other);
+    expect(prepared.slice(1)).toEqual([['Welcome', ['a note']]]);
+  });
+
   it('applies a new time zone to the running schedules', async () => {
     await call('POST', '/automations/greeter/enable');
     await load(file({}, { settings: { timeZone: 'UTC' } }));

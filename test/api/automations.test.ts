@@ -75,20 +75,20 @@ describe('enabling', () => {
   });
 
   it('lets the automation prepare itself once, or refuse', async () => {
-    const onEnable = vi.fn(async (ctx) => ctx.setState({ since: ctx.now() }));
-    fakeAutomation({ onEnable });
-    onEnable.mockRejectedValueOnce(new AppError('no_access', 'Share the page first.', 409));
+    const onActivate = vi.fn(async (ctx) => ctx.setState({ since: ctx.now() }));
+    fakeAutomation({ onActivate });
+    onActivate.mockRejectedValueOnce(new AppError('no_access', 'Share the page first.', 409));
     expect((await call('POST', `${PATH}/enable`)).body.error.code).toBe('no_access');
     expect((await detail()).enabled).toBe(false);
 
     await call('POST', `${PATH}/enable`);
     await call('POST', `${PATH}/enable`);
-    expect(onEnable).toHaveBeenCalledTimes(2);
+    expect(onActivate).toHaveBeenCalledTimes(2);
     expect(JSON.parse((await row())!.state)).toEqual({ since: START });
   });
 
   it('fails when the configuration changes at the same moment', async () => {
-    fakeAutomation({ onEnable: async () => void (await saveConfig(INCOMPLETE)) });
+    fakeAutomation({ onActivate: async () => void (await saveConfig(INCOMPLETE)) });
     expect((await call('POST', `${PATH}/enable`)).body.error.code).toBe('conflict');
     expect(await detail()).toMatchObject({ enabled: false, config: INCOMPLETE, nextRunAt: null });
   });
@@ -106,6 +106,16 @@ describe('configuration', () => {
     });
     expect(await detail()).toMatchObject({ enabled: true, config: COMPLETE });
     expect((await saveConfig({ ...COMPLETE, greeting: 'Welcome' })).body.config.greeting).toBe('Welcome');
+  });
+
+  it('is prepared again when it changes while the automation is enabled', async () => {
+    const prepared: string[] = [];
+    fakeAutomation({ onActivate: async ({ config }) => void prepared.push(config.greeting) });
+    await saveConfig({ ...COMPLETE, greeting: 'Hi' });
+    expect(prepared).toEqual([]);
+    await call('POST', `${PATH}/enable`);
+    await saveConfig({ ...COMPLETE, greeting: 'Welcome' });
+    expect(prepared).toEqual(['Hi', 'Welcome']);
   });
 
   it('must have the right shape', async () => {
