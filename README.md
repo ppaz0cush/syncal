@@ -27,6 +27,8 @@ npm run dev                        # http://localhost:5173
 To try it without real accounts, start `node test/e2e/mock-server.mjs`, uncomment the two mock URLs in `.dev.vars`, and
 use the tokens `notion-valid` and `ticktick-valid`.
 
+Use Chrome, Edge or Firefox for this: Safari does not keep the session cookie without HTTPS. The deployed app has HTTPS.
+
 `npm run check` runs lint, type checks, tests and the build. `npm run test:e2e` runs the browser tests.
 
 ## Documentation
