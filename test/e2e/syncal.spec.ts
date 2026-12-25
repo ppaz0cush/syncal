@@ -188,6 +188,29 @@ test('the reminder is configured from the Notion schema', async () => {
   await expect(await findEntry('Overdue service 1')).toContainText('Skipped');
 });
 
+test('completed entries are only loaded when they are asked for', async () => {
+  const completed = page.getByRole('checkbox', { name: /^Show completed/ });
+  const amount = page.getByRole('status').filter({ hasText: /entries$/ });
+  await page.reload();
+  await expect(amount).toHaveText('121 entries');
+  await expect(completed).toHaveAccessibleName('Show completed');
+
+  const actions = '**/actions/listEntries';
+  await page.route(actions, (route) => route.fulfill({ status: 409, json: { error: { code: 'x', message: 'Refused' } } }));
+  await completed.check();
+  await expect(page.getByText('The completed entries could not be loaded')).toBeVisible();
+  await expect(amount).toHaveText('121 entries');
+  await page.unroute(actions);
+  await button('Refresh entries').click();
+  await expect(completed).toHaveAccessibleName('Show completed (9)');
+  await expect(amount).toHaveText('130 entries');
+
+  await page.getByLabel('Filter by transfer status').selectOption({ label: 'Excluded (9)' });
+  await expect(amount).toHaveText('9 of 130 entries');
+  await completed.uncheck();
+  await expect(amount).toHaveText('121 entries');
+});
+
 test('individual reminders are saved without a save button', async () => {
   const longTerm = await findEntry('Long-term item 001');
   await expect(longTerm).toContainText('Pending');

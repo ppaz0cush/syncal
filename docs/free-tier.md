@@ -28,6 +28,9 @@ These limits belong to the account, so other Workers in it share them.
   entries, password hashing, export and import.
 - **50 external requests per invocation.** A run stops at about 45 and continues in a follow-up run a minute later. One
   run creates at most 15 tasks.
+- **100 entries per Notion request, about 3 requests per second.** So Notion decides how long the table takes, not
+  Cloudflare. Entries with an excluded status are filtered by Notion and cost nothing: a database with 2,000 entries, of
+  which 1,700 are completed, needs 3 requests instead of 20. **Show completed** reads all of them.
 - **Rate limits of Notion and TickTick.** Reading waits as long as `Retry-After` asks, up to 20 seconds, and is then
   repeated. Creating a task is never repeated within a run. What is left is done by the next run.
 
@@ -35,6 +38,6 @@ These limits belong to the account, so other Workers in it share them.
 
 | What | When | What to do |
 | --- | --- | --- |
-| Notion entries with a date | More than 3,000 | The app says that not every entry was checked. 100 entries cost one external request, so `MAX_ENTRIES` can only be raised a little. |
+| Open Notion entries | More than 3,000 | The app says that not every entry was checked. 100 entries cost one external request, so `MAX_ENTRIES` can only be raised a little. |
 | Crons of the account | Other projects use all 5 | syncal needs one. It is a safety net, so the automations keep running without it, but old history is no longer deleted. |
 | Many automations that run every few minutes | Hundreds of runs per hour | Durable Object duration is the first limit. Use longer intervals. |

@@ -350,9 +350,13 @@ describe('chosen entries', () => {
     expect(s.titles()).toEqual(['Old — Expires 01/01/2020', 'Pending — Expires 01/08/2027']);
     expect(report.summary).toBe('2 tasks created, 3 skipped');
     expect(report.items.filter(({ status }) => status === 'skipped')).toMatchObject([
-      { key: done, message: 'Status is Done' },
+      { key: done, message: 'Its status is excluded, or it is no longer in the Notion database.' },
       { key: undated, message: 'No expiration date' },
-      { key: 'f'.repeat(32), message: 'It is no longer in the Notion database.' },
+      { key: 'f'.repeat(32), message: 'Its status is excluded, or it is no longer in the Notion database.' },
+    ]);
+    s.config.excludedStatuses = [];
+    expect((await s.run({ pageIds: ['f'.repeat(32)] })).items).toMatchObject([
+      { message: 'It is no longer in the Notion database.' },
     ]);
   });
 

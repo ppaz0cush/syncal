@@ -1,12 +1,13 @@
-import { queryOptions } from '@tanstack/react-query';
-import type {
-  NerConfig,
-  NerDataSource,
-  NerEntryList,
-  NerPreview,
-  NerProperty,
-  ReminderOverride,
-  TransferRecord,
+import { hashKey, queryOptions } from '@tanstack/react-query';
+import {
+  hasExcludedStatuses,
+  type NerConfig,
+  type NerDataSource,
+  type NerEntryList,
+  type NerPreview,
+  type NerProperty,
+  type ReminderOverride,
+  type TransferRecord,
 } from '../../../shared/automations/notion-expiration-reminder';
 import { api } from '../../api/client';
 import { keys, queryClient } from '../../api/queries';
@@ -16,16 +17,37 @@ const LOOKUP_STALE_MS = 10 * 60_000;
 
 const entriesKey = (automationId: string) => [...keys.automationData(automationId), 'entries'];
 
-/** Reading a large database takes several requests to Notion, so the list is kept until something changes it. */
-export const entriesQuery = (automationId: string, config: NerConfig) =>
-  queryOptions({
-    queryKey: [...entriesKey(automationId), ...sourceKey(config)],
-    queryFn: ({ signal }) => api.action<NerEntryList>(automationId, 'listEntries', {}, signal),
+export interface LoadedEntryList extends NerEntryList {
+  /** When the list arrived, by the clock of this device. */
+  loadedAt: number;
+}
+
+/**
+ * Reading a large database takes many requests to Notion. So completed entries are only read when they are asked for,
+ * and the list is kept until something changes it.
+ */
+export const entriesQuery = (automationId: string, config: NerConfig, includeCompleted: boolean) => {
+  const source = [...entriesKey(automationId), ...sourceKey(config)];
+  const includeExcluded = includeCompleted || !hasExcludedStatuses(config);
+  return queryOptions({
+    queryKey: [...source, includeExcluded ? null : config.excludedStatuses.toSorted()],
+    queryFn: async ({ signal }): Promise<LoadedEntryList> => {
+      const list = await api.action<NerEntryList>(automationId, 'listEntries', { includeExcluded }, signal);
+      return { ...list, loadedAt: Date.now() };
+    },
+    // After a change of the excluded statuses, the entries that are already here remain visible.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && hashKey(previousQuery.queryKey.slice(0, -1)) === hashKey(source) ? previous : undefined,
     staleTime: 15 * 60_000,
     gcTime: 30 * 60_000,
     // Comparing thousands of entries costs more than rendering the visible ones.
     structuralSharing: false,
   });
+};
+
+/** Loads the visible entries again. The lists that are not visible follow when they are needed. */
+export const refreshEntries = (automationId: string) =>
+  queryClient.invalidateQueries({ queryKey: entriesKey(automationId) });
 
 /** Uses the saved configuration unless a draft is given. Always fresh, because the user is about to decide on it. */
 export const previewQuery = (automationId: string, draft?: NerConfig) =>
@@ -64,11 +86,20 @@ export const propertiesQuery = (automationId: string, connectionId: string | nul
     staleTime: LOOKUP_STALE_MS,
   });
 
-function updateEntries(automationId: string, update: (list: NerEntryList) => NerEntryList): void {
+function updateEntries(automationId: string, update: (list: LoadedEntryList) => LoadedEntryList): void {
   const queryKey = entriesKey(automationId);
-  queryClient.setQueriesData<NerEntryList>({ queryKey }, (list) => list && update(list));
-  // A request that started before the change would bring back the old value.
-  if (queryClient.isFetching({ queryKey }) > 0) void queryClient.invalidateQueries({ queryKey });
+  for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+    const { data, dataUpdatedAt, isInvalidated } = query.state;
+    if (data === undefined) continue;
+    // One changed row does not make the rest of the list any newer.
+    queryClient.setQueryData(query.queryKey, update(data as LoadedEntryList), { updatedAt: dataUpdatedAt });
+    if (isInvalidated) query.invalidate();
+  }
+  // A request that started before the change would bring back the old value. Invalidating alone does not restart the
+  // first request of a list.
+  if (queryClient.isFetching({ queryKey }) > 0) {
+    void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }));
+  }
 }
 
 export function storeOverride(automationId: string, pageId: string, override: ReminderOverride): void {

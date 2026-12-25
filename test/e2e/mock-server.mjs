@@ -165,10 +165,9 @@ function dataSource() {
 function queryEntries(selection, body) {
   let entries = [...state.entries];
   if (body.filter) {
-    const value = dateValue(body.filter.property);
-    const limit = Date.parse(body.filter.date?.on_or_before);
-    if (!value || Number.isNaN(limit)) return notionError(400, 'validation_error', 'Unsupported filter.');
-    entries = entries.filter((entry) => value(entry) <= limit);
+    const matches = condition(body.filter);
+    if (!matches) return notionError(400, 'validation_error', 'Unsupported filter.');
+    entries = entries.filter(matches);
   }
   for (const { property, direction } of [...(body.sorts ?? [])].reverse()) {
     if (property === undefined) continue;
@@ -183,6 +182,22 @@ function queryEntries(selection, body) {
     });
   }
   return ok(paginate(entries.map((entry) => page(entry, selection.map(decode))), body));
+}
+
+/** Null for a filter that is not supported here. */
+function condition({ and, or, property, date, status }) {
+  if (and || or) {
+    const parts = (and ?? or).map(condition);
+    if (parts.includes(null)) return null;
+    return (entry) => (and ? parts.every((part) => part(entry)) : parts.some((part) => part(entry)));
+  }
+  if (property === 'Status' && status?.is_empty) return (entry) => !entry.status;
+  if (property === 'Status' && STATUSES.includes(status?.does_not_equal)) {
+    return (entry) => Boolean(entry.status) && entry.status !== status.does_not_equal;
+  }
+  const value = dateValue(property);
+  const limit = Date.parse(date?.on_or_before);
+  return value && !Number.isNaN(limit) ? (entry) => value(entry) <= limit : null;
 }
 
 /** Notion accepts the name or the id of a property. A date without a time counts as UTC. */

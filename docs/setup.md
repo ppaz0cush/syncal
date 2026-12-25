@@ -26,7 +26,8 @@ The token gives full access to your TickTick account. You can revoke it in TickT
 ## 4. Configure the Notion Expiration Reminder
 
 1. Choose both connections, the database, the expiration property, and optionally the status property with the statuses
-   that count as completed.
+   that count as completed. Entries with these statuses never get a task and are not loaded, which keeps the app fast when
+   the database grows. **Show completed** above the table loads them.
 2. Choose the default reminder. In the table, single entries can use another number of days or be disabled.
 3. Open **Preview next run**. It shows exactly which tasks would be created and creates nothing.
 4. Enable the automation. The app shows the first run's tasks again before it starts.

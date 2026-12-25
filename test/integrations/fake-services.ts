@@ -113,6 +113,7 @@ export class FakeNotion {
   expirationId = PROPERTY_IDS.expiration;
   expirationType: 'date' | 'formula' | 'rollup' = 'date';
   statusType: 'status' | 'select' | 'multi_select' = 'status';
+  statusOptions = ['Active', 'Done', 'Cancelled'];
   /** Current property names. Null when the property was deleted. */
   names: { expiration: string | null; status: string | null } = { expiration: 'Expired', status: 'Status' };
   /** Notion stops a query after this many results and says so. */
@@ -177,7 +178,7 @@ export class FakeNotion {
           [status]: {
             id: encodeURIComponent(PROPERTY_IDS.status),
             type: this.statusType,
-            [this.statusType]: { options: ['Active', 'Done', 'Cancelled'].map((option) => ({ name: option })) },
+            [this.statusType]: { options: this.statusOptions.map((option) => ({ name: option })) },
           },
         }),
       },
@@ -187,10 +188,9 @@ export class FakeNotion {
   private query(selection: string[], body: Json): Response {
     let pages = [...this.pages];
     if (body.filter) {
-      const { property, date } = body.filter;
-      if (property !== this.names.expiration || this.expirationType !== 'date') return json({ code: 'validation_error' }, 400);
-      const limit = Date.parse(date.on_or_before);
-      pages = pages.filter((page) => page.expires !== null && startOf(page) <= limit);
+      const matches = this.condition(body.filter);
+      if (!matches) return json({ code: 'validation_error' }, 400);
+      pages = pages.filter(matches);
     }
     const sort = body.sorts?.[0];
     if (sort?.property !== undefined && sort.property !== this.names.expiration) {
@@ -201,6 +201,26 @@ export class FakeNotion {
     const capped = pages.length > this.queryCap;
     const results = pages.slice(0, this.queryCap).map((page) => this.page(page, selection));
     return paginate(results, body, capped ? { type: 'incomplete', incomplete_reason: 'query_result_limit' } : undefined);
+  }
+
+  /** Null for a filter that Notion would refuse. */
+  private condition(filter: Json, depth = 0): ((page: FakePage) => boolean) | null {
+    const compound = filter.and ?? filter.or;
+    if (compound) {
+      const parts = (compound as Json[]).map((part) => this.condition(part, depth + 1));
+      if (depth === 2 || parts.includes(null)) return null;
+      return (page) => (filter.and ? parts.every((part) => part!(page)) : parts.some((part) => part!(page)));
+    }
+    if (filter.property === this.names.expiration && this.expirationType === 'date' && filter.date) {
+      const limit = Date.parse(filter.date.on_or_before);
+      return (page) => page.expires !== null && startOf(page) <= limit;
+    }
+    const status = filter.property === this.names.status && filter[this.statusType];
+    if (!status) return null;
+    if (status.is_empty === true) return (page) => !page.status;
+    const other = status[this.statusType === 'multi_select' ? 'does_not_contain' : 'does_not_equal'];
+    // Whether an empty value differs from an option is not documented, so the app must not rely on it.
+    return this.statusOptions.includes(other) ? (page) => !!page.status && page.status !== other : null;
   }
 
   private page(page: FakePage, selection: string[]): Json {

@@ -1,6 +1,6 @@
 /** Reads the Notion data source and reduces its pages to what the planner needs. */
 import type { NerConfig, NerEntry, NerProperty } from '../../../shared/automations/notion-expiration-reminder';
-import { normalizePageId } from '../../../shared/automations/notion-expiration-reminder';
+import { matchExcludedStatus, normalizePageId } from '../../../shared/automations/notion-expiration-reminder';
 import { isLocalDate, isValidTimeZone, toLocalDate, zonedToInstant, type LocalDate } from '../../../shared/time';
 import { plainText, type NotionClient, type NotionPage, type NotionProperty } from '../../integrations/notion/client';
 import { readDate, readOptionNames, type NotionDate } from '../../integrations/notion/values';
@@ -21,7 +21,11 @@ export interface EntrySource {
   dataSourceId: string;
   expiration: NotionProperty;
   status: NotionProperty | null;
+  /** Statuses whose entries Notion leaves out. */
+  leftOut: string[];
 }
+
+type NotionFilter = Record<string, unknown>;
 
 export interface LoadedEntries {
   entries: NerEntry[];
@@ -48,7 +52,7 @@ function canBeExpiration({ type, rollupFunction }: NotionProperty): boolean {
 /** Finds the configured properties by id, so that renaming them in Notion is harmless. */
 export async function openSource(
   client: NotionClient,
-  config: Pick<NerConfig, 'dataSource' | 'expirationProperty' | 'statusProperty'>,
+  config: Pick<NerConfig, 'dataSource' | 'expirationProperty' | 'statusProperty' | 'excludedStatuses'>,
 ): Promise<EntrySource> {
   const { dataSource, expirationProperty, statusProperty } = config;
   if (!dataSource || !expirationProperty) throw new Error('The configuration is incomplete');
@@ -77,15 +81,15 @@ export async function openSource(
     return property;
   };
 
-  return {
-    dataSourceId: source.id,
-    expiration: find('expiration date', expirationProperty, canBeExpiration),
-    status: statusProperty && find('status', statusProperty, ({ type }) => STATUS_TYPES.includes(type)),
-  };
+  const expiration = find('expiration date', expirationProperty, canBeExpiration);
+  const status = statusProperty && find('status', statusProperty, ({ type }) => STATUS_TYPES.includes(type));
+  // Notion knows only the exact names, and refuses those that do not exist any more.
+  const leftOut = status?.options.filter((name) => matchExcludedStatus([name], config.excludedStatuses) !== null) ?? [];
+  return { dataSourceId: source.id, expiration, status, leftOut };
 }
 
 /**
- * What a run needs: everything that can expire until the given date. Only date properties are filtered by Notion.
+ * What a run needs: everything that can expire until the given date. Notion compares only date properties with a date.
  * When there are too many entries, the ones that expired longest ago are left out.
  */
 export function loadEntriesUntil(
@@ -128,21 +132,44 @@ async function query(
   source: EntrySource,
   timeZone: string,
   limit: number,
-  filter?: Record<string, unknown>,
+  dateFilter?: NotionFilter,
 ): Promise<LoadedEntries> {
   const { expiration, status } = source;
-  const { pages, truncated } = await client.queryPages(source.dataSourceId, {
-    propertyIds: status ? [expiration.id, status.id] : [expiration.id],
-    filter,
-    // A defined order keeps the pages of the result consistent, and makes every query leave out the same entries.
-    sorts: [
-      expiration.type === 'date'
-        ? { property: expiration.name, direction: 'descending' }
-        : { timestamp: 'created_time', direction: 'descending' },
-    ],
-    limit,
+  const read = (filters: NotionFilter[]) =>
+    client.queryPages(source.dataSourceId, {
+      propertyIds: status ? [expiration.id, status.id] : [expiration.id],
+      filter: filters.length > 1 ? { and: filters } : filters[0],
+      // A defined order keeps the pages of the result consistent, and makes every query leave out the same entries.
+      sorts: [
+        expiration.type === 'date'
+          ? { property: expiration.name, direction: 'descending' }
+          : { timestamp: 'created_time', direction: 'descending' },
+      ],
+      limit,
+    });
+
+  const required = dateFilter ? [dateFilter] : [];
+  const optional = statusFilters(source);
+  const { pages, truncated } = await read([...required, ...optional]).catch((error: unknown) => {
+    // Leaving out entries only saves time. Those with an excluded status are recognized after reading as well.
+    const refused = error instanceof IntegrationError && error.kind === 'invalid_request';
+    if (refused && optional.length > 0) return read(required);
+    throw error;
   });
   return { entries: pages.map((page) => toEntry(page, source, timeZone)), truncated };
+}
+
+/** An entry without a status is open. This is spelled out, so that it does not depend on how Notion compares nothing. */
+function statusFilters({ status, leftOut }: EntrySource): NotionFilter[] {
+  if (!status) return [];
+  const { name: property, type } = status;
+  const differs = type === 'multi_select' ? 'does_not_contain' : 'does_not_equal';
+  return leftOut.map((name) => ({
+    or: [
+      { property, [type]: { is_empty: true } },
+      { property, [type]: { [differs]: name } },
+    ],
+  }));
 }
 
 export function toEntry(page: NotionPage, source: EntrySource, timeZone: string): NerEntry {

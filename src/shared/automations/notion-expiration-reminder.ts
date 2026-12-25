@@ -186,6 +186,10 @@ export function matchExcludedStatus(statuses: string[], excluded: string[]): str
   return statuses.find((status) => names.has(status.trim().toLowerCase())) ?? null;
 }
 
+export function hasExcludedStatuses(config: NerConfig): boolean {
+  return config.statusProperty !== null && config.excludedStatuses.length > 0;
+}
+
 /** Whether a normal run creates a task. A failed transfer is repeated once its transfer date has come. */
 export function isTransferable(entry: EvaluatedEntry, today: LocalDate): boolean {
   if (entry.status === 'due') return true;
@@ -256,9 +260,15 @@ export const nerActionInputs = {
     connectionId: z.string().min(1).max(100),
     dataSourceId: z.string().min(1).max(100),
   }),
-  /** -> NerEntryList. Uses the saved configuration unless a draft is given. Never has side effects. */
-  listEntries: z.object({ config: nerConfigSchema.optional() }),
-  /** -> NerPreview. Uses the saved configuration unless a draft is given. Never has side effects. */
+  /**
+   * -> NerEntryList. Uses the saved configuration unless a draft is given. Never has side effects. Entries with an
+   * excluded status are left out by default, because reading them takes most of the time in an old database.
+   */
+  listEntries: z.object({ config: nerConfigSchema.optional(), includeExcluded: z.boolean().optional() }),
+  /**
+   * -> NerPreview, without entries that have an excluded status. Uses the saved configuration unless a draft is given.
+   * Never has side effects.
+   */
   preview: z.object({ config: nerConfigSchema.optional() }),
   /** -> { override: ReminderOverride } */
   setOverride: z.object({ pageId: z.string().min(1).max(100), override: overrideSchema }),
@@ -284,7 +294,7 @@ export interface NerEntryList {
   baseline: LocalDate;
   fetchedAt: number;
   entries: EvaluatedEntry[];
-  /** True when the data source has more entries than the table can load. */
+  /** True when there are more entries than the table can load. */
   truncated: boolean;
   /**
    * Every transfer with an unclear outcome, including those whose entry has since been deleted or given another

@@ -24,11 +24,14 @@ export interface Evaluation {
   truncated: boolean;
 }
 
-/** Reads and evaluates entries without any side effect. A run only needs those that can be due. */
+/**
+ * Reads and evaluates entries without any side effect. A run only needs those that can be due. Entries with an excluded
+ * status are not even read unless they are asked for, but there is no guarantee that they are missing.
+ */
 export async function evaluateEntries(
   ctx: AutomationContext<NerConfig>,
   config: NerConfig,
-  scope: { all: false } | { all: true; reservedRequests?: number },
+  scope: { all: false } | { all: true; includeExcluded?: boolean; reservedRequests?: number },
 ): Promise<Evaluation> {
   const issues = readingIssues(config);
   if (issues.length > 0 || !config.notionConnectionId) {
@@ -39,7 +42,8 @@ export async function evaluateEntries(
   const baseline = await resolveBaseline(ctx, config);
 
   const notion = await ctx.connect(notionIntegration, config.notionConnectionId);
-  const source = await openSource(notion, config);
+  const includeExcluded = scope.all && scope.includeExcluded;
+  const source = await openSource(notion, includeExcluded ? { ...config, excludedStatuses: [] } : config);
   const leads = [...overrides.values()].map((override) => (override.mode === 'days' ? override.days : 0));
   const longestLead = leads.reduce((longest, lead) => Math.max(longest, lead), config.defaultLeadDays);
   // Reading can take a while. The spare day also covers a run that crosses midnight.

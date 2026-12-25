@@ -41,8 +41,10 @@ export const actions: Record<keyof typeof nerActionInputs, AutomationAction<NerC
     },
   ),
 
-  listEntries: defineAction(nerActionInputs.listEntries, async (ctx: Context, { config = ctx.config }) =>
-    toEntryList(ctx, await evaluateEntries(ctx, config, { all: true })),
+  listEntries: defineAction(
+    nerActionInputs.listEntries,
+    async (ctx: Context, { config = ctx.config, includeExcluded }) =>
+      toEntryList(ctx, await evaluateEntries(ctx, config, { all: true, includeExcluded })),
   ),
 
   preview: defineAction(

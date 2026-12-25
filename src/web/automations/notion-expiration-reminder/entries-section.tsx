@@ -1,14 +1,22 @@
 import { useMutation, useMutationState, useQuery } from '@tanstack/react-query';
 import { RefreshCw, Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import type { AutomationDetail } from '../../../shared/api';
-import type {
-  EntryStatus,
-  EvaluatedEntry,
-  NerConfig,
-  NerEntryList,
-  ReminderOverride,
-  UnresolvedTransfer,
+import {
+  hasExcludedStatuses,
+  type EntryStatus,
+  type EvaluatedEntry,
+  type NerConfig,
+  type ReminderOverride,
+  type UnresolvedTransfer,
 } from '../../../shared/automations/notion-expiration-reminder';
 import { formatDayMonthYear, toLocalDate, type LocalDate } from '../../../shared/time';
 import { api } from '../../api/client';
@@ -31,7 +39,7 @@ import {
 import { EntriesTable, sortColumns, type EntryActions, type SaveState } from './entries-table';
 import { entryLooks } from './looks';
 import { PreviewDialog } from './preview';
-import { entriesQuery, storeOverride } from './queries';
+import { entriesQuery, refreshEntries, storeOverride, type LoadedEntryList } from './queries';
 import { ResetDialog, ResolveDialog, TransferDialog } from './transfer-dialogs';
 
 const SAVED_VISIBLE_MS = 3_000;
@@ -49,9 +57,19 @@ type OpenDialog =
   | { kind: 'resolve'; unresolved: UnresolvedTransfer };
 
 export function EntriesSection({ automation, config }: { automation: AutomationDetail; config: NerConfig }) {
-  const query = useQuery(entriesQuery(automation.id, config));
-  const { data, dataUpdatedAt } = query;
+  const [filter, setFilter] = useState<EntryFilter>(NO_FILTER);
   const [previewing, setPreviewing] = useState(false);
+
+  const { showCompleted } = filter;
+  const everything = useQuery({ ...entriesQuery(automation.id, config, true), enabled: showCompleted });
+  const openOnly = useQuery({
+    ...entriesQuery(automation.id, config, false),
+    enabled: !showCompleted || everything.isError,
+  });
+  const query = showCompleted ? everything : openOnly;
+  // The open entries stay in place until the completed ones have arrived, and if they cannot be loaded.
+  const data = query.data ?? openOnly.data;
+  const refresh = () => void refreshEntries(automation.id);
 
   return (
     <section aria-labelledby="entries-heading" className="border-t pt-3">
@@ -69,18 +87,13 @@ export function EntriesSection({ automation, config }: { automation: AutomationD
               query.isPending && 'Loading'
             )}
           </span>
-          <IconButton
-            icon={RefreshCw}
-            label="Refresh entries"
-            busy={query.isFetching}
-            onClick={() => void query.refetch()}
-          />
+          <IconButton icon={RefreshCw} label="Refresh entries" busy={query.isFetching} onClick={refresh} />
           <Button size="sm" className="ml-1" onClick={() => setPreviewing(true)}>
             Preview next run
           </Button>
         </div>
       </div>
-      {query.isPending ? (
+      {!data && query.isPending ? (
         <SkeletonRows
           rows={10}
           className="h-9 max-lg:h-32"
@@ -88,18 +101,29 @@ export function EntriesSection({ automation, config }: { automation: AutomationD
           label="Loading the entries from Notion"
         />
       ) : !data ? (
-        <LoadError
-          error={query.error}
-          what="The entries"
-          onRetry={() => void query.refetch()}
-          busy={query.isFetching}
-        />
+        <LoadError error={query.error} what="The entries" onRetry={refresh} busy={query.isFetching} />
       ) : (
         <>
           {query.isError && (
-            <ErrorNotice error={query.error} title="The entries could not be refreshed" className="mb-3" />
+            <ErrorNotice
+              error={query.error}
+              title={
+                showCompleted && !everything.data
+                  ? 'The completed entries could not be loaded'
+                  : 'The entries could not be refreshed'
+              }
+              className="mb-3"
+            />
           )}
-          <EntryList automation={automation} config={config} list={data} loadedAt={dataUpdatedAt} />
+          <EntryList
+            automation={automation}
+            config={config}
+            list={data}
+            isComplete={everything.data !== undefined && data === everything.data}
+            isLoading={query.isFetching}
+            filter={filter}
+            onFilter={setFilter}
+          />
         </>
       )}
       {previewing && <PreviewDialog automationId={automation.id} onClose={() => setPreviewing(false)} />}
@@ -170,23 +194,29 @@ function EntryList({
   automation,
   config,
   list,
-  loadedAt,
+  isComplete,
+  isLoading,
+  filter,
+  onFilter: setFilter,
 }: {
   automation: AutomationDetail;
   config: NerConfig;
-  list: NerEntryList;
-  loadedAt: number;
+  list: LoadedEntryList;
+  /** Whether completed entries are part of the list. */
+  isComplete: boolean;
+  isLoading: boolean;
+  filter: EntryFilter;
+  onFilter: Dispatch<SetStateAction<EntryFilter>>;
 }) {
   const timeZone = useTimeZone();
   const desktop = useDesktopLayout();
   const { save, unsaved, saveStates, message } = useOverrides(automation.id);
-  const [filter, setFilter] = useState<EntryFilter>(NO_FILTER);
   const [sort, setSort] = useState<EntrySort>(null);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const change = (patch: Partial<EntryFilter>) => setFilter((current) => ({ ...current, ...patch }));
 
   // The server's clock, continued from the moment the list arrived. A tab left open overnight shows the new day.
-  const now = list.fetchedAt + Math.max(0, useNow() - loadedAt);
+  const now = list.fetchedAt + Math.max(0, useNow() - list.loadedAt);
   const localToday = toLocalDate(now, timeZone);
   const today = localToday > list.today ? localToday : list.today;
   // Only a transfer in progress depends on the time of day.
@@ -201,7 +231,7 @@ function EntryList({
   // Rows keep their place while they are edited. They are arranged again when the view or the loaded data changes.
   const order = useMemo(
     () => sortEntries(filterEntries(entries, filter), sort).map((entry) => entry.pageId),
-    [list.fetchedAt, config, today, filter, sort],
+    [list.fetchedAt, isComplete, config, today, filter, sort],
   );
   const rows = useMemo(() => {
     const byId = new Map(entries.map((entry) => [entry.pageId, entry]));
@@ -237,6 +267,7 @@ function EntryList({
   }, [filter, sort]);
 
   const completed = entries.filter((entry) => entry.excludedStatus !== null).length;
+  const canHide = hasExcludedStatuses(config);
   const isFiltered = filter.search.trim() !== '' || filter.status !== null;
 
   return (
@@ -251,7 +282,7 @@ function EntryList({
       )}
       {list.truncated && (
         <Notice tone="warn" className="mb-3" title="Not all entries are shown">
-          The database has more entries than this table can load. It shows{' '}
+          There are more entries than this table can load. It shows{' '}
           {plural(list.entries.length, 'entry', 'entries')}. Archive or delete old entries in Notion to see the rest.
         </Notice>
       )}
@@ -309,17 +340,24 @@ function EntryList({
             ])}
           </Select>
         )}
-        {completed > 0 && (
+        {canHide && (
           <Checkbox
-            label={`Show completed (${completed.toLocaleString('en-US')})`}
+            label={`Show completed${completed > 0 ? ` (${completed.toLocaleString('en-US')})` : ''}`}
             checked={filter.showCompleted}
-            onChange={(event) => change({ showCompleted: event.target.checked })}
+            onChange={({ target: { checked } }) =>
+              change({
+                showCompleted: checked,
+                ...(filter.status === 'excluded' && !checked ? { status: null } : {}),
+              })
+            }
           />
         )}
         <span role="status" className="ml-auto text-muted">
-          {isFiltered || rows.length < entries.length
-            ? `${rows.length.toLocaleString('en-US')} of ${plural(entries.length, 'entry', 'entries')}`
-            : plural(entries.length, 'entry', 'entries')}
+          {filter.showCompleted && !isComplete && isLoading
+            ? 'Loading completed entries'
+            : isFiltered || rows.length < entries.length
+              ? `${rows.length.toLocaleString('en-US')} of ${plural(entries.length, 'entry', 'entries')}`
+              : plural(entries.length, 'entry', 'entries')}
         </span>
       </div>
 
@@ -334,16 +372,16 @@ function EntryList({
         />
       ) : (
         <div className="border-t">
-          {entries.length === 0 ? (
+          {entries.length === 0 && (isComplete || !canHide) ? (
             <Empty title="No entries">This data source is empty. Entries appear here once you add them in Notion.</Empty>
-          ) : isFiltered ? (
+          ) : isFiltered && entries.length > 0 ? (
             <Empty title="No entries match">
               <Button size="sm" onClick={() => setFilter(NO_FILTER)}>
                 Clear search and filter
               </Button>
             </Empty>
           ) : (
-            <Empty title="All entries are completed">Turn on “Show completed” to see them.</Empty>
+            <Empty title="No open entries">Turn on “Show completed” to see the completed ones.</Empty>
           )}
         </div>
       )}

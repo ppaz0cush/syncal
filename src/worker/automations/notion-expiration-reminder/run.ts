@@ -1,5 +1,6 @@
 import {
   canTransferNow,
+  hasExcludedStatuses,
   MAX_TRANSFERS_PER_RUN,
   nerRunInputSchema,
   normalizePageId,
@@ -222,6 +223,11 @@ async function selectChosen(
   reported: Set<string>,
 ): Promise<TransferCandidate[]> {
   const byId = new Map(entries.map((entry) => [entry.pageId, entry]));
+  const missing = truncated
+    ? 'It is not among the entries that could be read.'
+    : hasExcludedStatuses(ctx.config)
+      ? 'Its status is excluded, or it is no longer in the Notion database.'
+      : 'It is no longer in the Notion database.';
   const selected: TransferCandidate[] = [];
   for (const pageId of chosen) {
     const entry = byId.get(pageId);
@@ -241,9 +247,7 @@ async function selectChosen(
       key: pageId,
       title: entry?.title ?? 'Unknown entry',
       status: 'skipped',
-      message:
-        entry?.reason ??
-        (truncated ? 'It is not among the entries that could be read.' : 'It is no longer in the Notion database.'),
+      message: entry?.reason ?? missing,
       ...(entry ? { url: entry.url } : {}),
     });
   }

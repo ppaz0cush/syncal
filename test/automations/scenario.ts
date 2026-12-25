@@ -127,8 +127,9 @@ export class Scenario {
     return (await action.handler(this.context(), action.input.parse(input) as never)) as Result;
   }
 
+  /** Unlike the action, this includes excluded entries. */
   list(config?: NerConfig): Promise<NerEntryList> {
-    return this.action('listEntries', { config });
+    return this.action('listEntries', { config, includeExcluded: true });
   }
 
   preview(config?: NerConfig): Promise<NerPreview> {
