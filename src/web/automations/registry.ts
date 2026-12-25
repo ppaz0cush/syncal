@@ -26,6 +26,7 @@ export interface ConfirmStartProps {
 
 /** One line per automation type. A type without an entry gets a page with only the generic parts. */
 const modules: Record<string, () => Promise<AutomationModule>> = {
+  'notion-expiration-reminder': () => import('./notion-expiration-reminder'),
 };
 
 export const moduleQuery = (type: string) =>
