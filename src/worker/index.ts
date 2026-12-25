@@ -1,13 +1,17 @@
-import { DurableObject } from 'cloudflare:workers';
+import { app } from './api/app';
 import type { Env } from './env';
+import { runMaintenance } from './platform/maintenance';
 
-export class AutomationRunner extends DurableObject<Env> {}
-
-export class AuthGuard extends DurableObject<Env> {}
+export { AuthGuard } from './platform/auth-guard';
+export { AutomationRunner } from './platform/runner';
 
 export default {
-  async fetch(request) {
-    if (new URL(request.url).pathname === '/api/health') return Response.json({ ok: true, version: '1.0.0' });
-    return Response.json({ error: { code: 'not_found', message: 'Not found' } }, { status: 404 });
+  fetch(request, env, ctx) {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/api' || pathname.startsWith('/api/')) return app.fetch(request, env, ctx);
+    return env.ASSETS.fetch(request);
+  },
+  async scheduled(_controller, env) {
+    await runMaintenance(env);
   },
 } satisfies ExportedHandler<Env>;
