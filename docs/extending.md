@@ -18,15 +18,15 @@ automation, look for a way to do it inside the automation first.
    - Validate responses with zod, and ignore fields you do not know.
    - Never put response text into errors or logs. It can contain secrets.
 3. Implement `test` as a read-only check. Add `diagnostics` if a real write has to be verified; it must clean up.
-4. Register it in `src/worker/integrations/registry.ts`.
+4. Add one line to `src/worker/modules.ts`.
 
 The credential form, the setup steps, encryption, several accounts and the connection tests come from the definition.
 
 ## Add an automation
 
 1. Put the config schema, the pure rules and the action schemas into `src/shared/automations/<type>.ts`.
-2. Create `src/worker/automations/<type>/` with an `AutomationDefinition` and register it in
-   `src/worker/automations/registry.ts`. Its row is created automatically, disabled, with the default schedule.
+2. Create `src/worker/automations/<type>/` with an `AutomationDefinition` and add one line to `src/worker/modules.ts`. Its
+   row is created automatically, disabled, with the default schedule.
 3. Need own tables? Add a migration. Prefix the tables, and include an `automation_id` column.
 4. Write tests in `test/automations/`.
 
@@ -46,8 +46,8 @@ Automations that only read or only write to their own tables need none of the ef
 ### Changing the configuration later
 
 Increase `configVersion` and handle the old version in `migrateConfig`. Never drop fields the user filled in. If only an
-optional field with a default is added, the schema alone is enough. Config written by a newer version is never
-overwritten, so a rollback is safe.
+optional field with a default is added, the schema alone is enough. What both mean for a rollback is in
+[data-model.md](data-model.md#changing-stored-data), as are the rules for all other stored data.
 
 ## Add a configuration page
 
@@ -69,5 +69,5 @@ ledger protects it.
 
 - `npm run check` and `npm run test:e2e` pass.
 - The platform and the shell still mention no specific service.
-- Data written by the previous version still works.
+- `test/compat/` passes, and has a new fixture if something new is stored.
 - `AGENTS.md` lists new business rules, and the pages in `docs/` match the code.

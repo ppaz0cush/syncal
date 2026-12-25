@@ -18,16 +18,18 @@ automations and can be rebuilt from D1 at any time.
 
 ## Layers
 
-`automations -> integrations -> platform -> shared`, one way only.
+`automations -> integrations -> platform -> shared`, one way only. `npm run lint` refuses imports in the other direction.
 
 | Layer | Owns | Must not know |
 | --- | --- | --- |
 | `src/worker/platform` | Sign-in, connections, encryption, schedules, runs, retries, effect ledger, export | Any service or automation |
 | `src/worker/integrations/<service>` | The client, credentials form and connection test of one service | Automations |
 | `src/worker/automations/<type>` | Rules, configuration, actions and tables of one automation | Other automations |
+| `src/worker/api` | HTTP routes: input checks, sessions, error responses | Any service or automation |
 | `src/web` | Shell and shared components; one folder per automation page | |
 
-A new module is one folder plus one line in a registry. See [extending.md](extending.md).
+`src/worker/modules.ts` is the only place that knows all modules. It hands them to `platform/registry.ts`, where the platform
+finds them. A new module is one folder plus one line there. See [extending.md](extending.md).
 
 ## Running an automation
 
@@ -79,8 +81,9 @@ stateDiagram-v2
 | `sessions` | Signed-in browsers, token hashes only | 30 days without use, 90 days at most |
 
 Schema changes are numbered files in `migrations/`. They only add, so the previous version of the app still works after
-a migration. Configurations have a version and are upgraded by their automation when they are read. A configuration
-written by a newer version is never overwritten.
+a migration. Configurations have a version and are upgraded in memory when they are read. The new form is stored when the
+user saves. A configuration written by a newer version is never overwritten. How to change stored data:
+[data-model.md](data-model.md).
 
 ## Decisions
 

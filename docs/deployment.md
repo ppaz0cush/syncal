@@ -31,11 +31,15 @@ you would have to enter them again. Everything else is unaffected.
 ## Update
 
 ```sh
-npm ci && npm run check && npm run deploy
+npm ci && npm run deploy
 ```
 
-`npm run deploy` builds, applies new migrations, then deploys. Data, secrets and schedules stay. Migrations run first,
-because they only add things that the old version ignores. A run that is interrupted by the update continues by itself.
+`npm run deploy` runs all checks, prints a restore point of the database, applies new migrations, then deploys. It asks no
+questions, and stops if a step fails. Data, secrets and schedules stay. Migrations run first, because they only add things that the old version ignores. A run that is
+interrupted by the update continues by itself.
+
+Before an update with a new migration, also use **Settings > Export data**. The restore point lasts only 7 days, and going
+back to it needs [more than one command](#restore-the-database-after-bad-data).
 
 After every update, check that `/api/health` answers and that **Automations** shows the expected next run.
 
@@ -46,8 +50,11 @@ npx wrangler deployments list
 npx wrangler rollback <version id>
 ```
 
-This does not touch the database, and it does not need to: older versions work with newer schemas. Cloudflare refuses a
-rollback to a version from before a Durable Object class was added or removed.
+This does not touch the database, and it does not need to: older versions work with newer schemas. There is one exception. If
+the newer version changed the form of a configuration and somebody saved it there, the older version cannot use or replace
+it. The automation then shows this and does not run, until you deploy a corrected newer version.
+
+Cloudflare refuses a rollback to a version from before a Durable Object class was added or removed.
 
 ## Backups
 
@@ -85,7 +92,7 @@ automations switched on and a run waiting. So nothing may run between the restor
 
 A restore by time uses the last saved point before it. In a test on this database that was half an hour earlier than
 asked, and older than the last update, which is why the migrations always have to run. A bookmark is exact: note the one
-from `npx wrangler d1 time-travel info syncal` before a risky change, and restore it with `--bookmark=<bookmark>`.
+that `npm run deploy` or `npm run db:bookmark` prints, and use `--bookmark=<bookmark>` in step 2.
 
 ### Move to a new account or database
 

@@ -38,6 +38,7 @@ Use Chrome, Edge or Firefox for this: Safari does not keep the session cookie wi
 | [Setup](docs/setup.md) | First use, Notion and TickTick credentials, troubleshooting |
 | [Deployment](docs/deployment.md) | Deploying, updating, rolling back, backups and recovery |
 | [Architecture](docs/architecture.md) | How it works, and why it was built this way |
+| [Data model](docs/data-model.md) | What is stored, who owns it, and how to change it safely |
 | [Extending](docs/extending.md) | Adding an integration, an automation or a configuration page |
 | [Testing](docs/testing.md) | Test layers, and what has to be tested with real accounts |
 | [Free tier](docs/free-tier.md) | Limits, expected usage and future bottlenecks |

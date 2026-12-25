@@ -4,15 +4,26 @@ Personal, single-user web app that runs background automations on Cloudflare's f
 the page in `docs/` for the area you are changing. This is a long-lived app holding real data: **data safety comes
 before convenience.**
 
+| Read | Before you |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | change how runs, schedules or duplicate prevention work |
+| [docs/data-model.md](docs/data-model.md) | **change anything that is stored**: tables, configuration, effects, exports |
+| [docs/extending.md](docs/extending.md) | add an integration, an automation or a page |
+| [docs/testing.md](docs/testing.md) | write tests |
+| [docs/deployment.md](docs/deployment.md) | deploy, roll back, restore or export |
+| [docs/free-tier.md](docs/free-tier.md) | add requests, queries or schedules |
+| [docs/security.md](docs/security.md) | touch sign-in, sessions, credentials or logging |
+
 ## Commands
 
 | Task | Command |
 | --- | --- |
 | Install | `npm ci` |
-| Everything CI runs | `npm run check` (lint, typecheck, tests, build) |
+| Lint, typecheck, tests, build | `npm run check` |
 | One test file | `npx vitest run test/platform/effects.test.ts` |
 | Local app | `npm run db:migrate:local`, then `npm run dev` and open http://localhost:5173 |
-| Browser tests | `npm run test:e2e` |
+| Browser tests | `npm run test:e2e` (CI runs both) |
+| Unused files, exports and dependencies | `npx knip` |
 
 Tests run inside the Workers runtime with a real local D1 and real Durable Objects. External services are always faked.
 
@@ -26,17 +37,38 @@ src/shared/                 Used by Worker and web app; no Worker or DOM APIs
   automations/<type>.ts     Configuration schema, pure rules and action contracts of one automation
 src/worker/
   index.ts                  Entry point: fetch, cron, Durable Object exports
+  modules.ts                Lists every integration and automation, one line each
+  api/                      HTTP routes: check the input, call the platform
   platform/                 Generic: auth, sessions, runs, runner, effect ledger, connections, export
   platform/definitions.ts   The two extension points: IntegrationDefinition and AutomationDefinition
   integrations/<service>/   One external service each; knows nothing about automations
   automations/<type>/       One automation each; owns its rules, actions and tables
 src/web/
   automations/<type>/       Configuration page of one automation, listed in automations/registry.ts
-test/                       Mirrors src/; test/e2e/ holds browser tests and the mock Notion/TickTick server
+test/                       Mirrors src/
+  compat/                   Data written by earlier versions. Never edit a recorded .sql or .json file, only add new ones.
+  e2e/                      Browser tests and the mock Notion/TickTick server
 ```
 
 Dependencies point one way: `automations -> integrations -> platform -> shared`. The platform must never mention Notion,
-TickTick, tasks or reminders. Automations never import each other.
+TickTick, tasks or reminders. Automations never import each other. `.oxlintrc.json` enforces this: if it refuses an import,
+move the code instead of changing the rule.
+
+## Where to change what
+
+| To change | Look at |
+| --- | --- |
+| When an entry is due, skipped or excluded | `evaluateEntry` in `src/shared/automations/notion-expiration-reminder.ts` |
+| Text or date of the created task | `buildTask` there. `matchesTask` has to recognise old and new tasks. |
+| What one run does, and in which order | `src/worker/automations/notion-expiration-reminder/run.ts` |
+| Creating a task, or finding one after an unclear answer | `transfers.ts` there |
+| Which Notion entries are read | `entries.ts` there |
+| Buttons and data of the reminder page | `actions.ts` there, `src/web/automations/notion-expiration-reminder/` |
+| Requests to Notion or TickTick | `src/worker/integrations/<service>/client.ts` |
+| Duplicate prevention | `src/worker/platform/effects.ts` |
+| Schedules, retries, interrupted runs | `src/worker/platform/{runner,run-queue,follow-up}.ts` |
+| Sign-in and sessions | `src/worker/platform/{auth-guard,sessions,password}.ts`, `src/worker/api/protection.ts` |
+| Export and import | `src/worker/platform/transfer.ts`, `exportFileSchema` in `src/shared/api.ts` |
 
 ## Rules that must not be broken
 
@@ -50,7 +82,8 @@ TickTick, tasks or reminders. Automations never import each other.
 4. **Never rename** an integration `id`, an automation `type`, or the format of an effect key. They are stored data.
 5. **Migrations are append-only.** Add a new numbered file; never edit an applied one. Only additive changes, so that the
    previous Worker version keeps working and can be rolled back.
-6. **Config changes need `configVersion` + `migrateConfig`.** Never drop fields the user filled in.
+6. **Stored data stays readable forever.** Schemas that read it may only become more tolerant. Config changes need
+   `configVersion` + `migrateConfig`, and never drop fields the user filled in. See `docs/data-model.md`.
 7. **Secrets** exist only in Worker secrets and in `connections.credentials_enc`. Never log, return or store them. Never
    put upstream error text into messages: TickTick repeats the token in its 401 responses.
 8. **Notion is read-only.** The Notion client must not contain any method that writes.
@@ -62,7 +95,8 @@ TickTick, tasks or reminders. Automations never import each other.
 - Calendar dates are `'YYYY-MM-DD'` strings in the app time zone; instants are epoch milliseconds. Use `src/shared/time.ts`,
   never `new Date('YYYY-MM-DD')` or the server's local time.
 - Validate everything that crosses a boundary with zod: requests, stored JSON, external responses.
-- Throw `AppError` for expected problems, with a message the user can act on. Anything else is reported generically.
+- Throw `AppError` for expected problems, with a message the user can act on. A service that refuses or does not answer is
+  an `IntegrationError`, which `HttpClient` creates. Anything else is reported generically and logged with `logUnexpected`.
 - Free-tier limits shape the code: a Worker request gets 10 ms of CPU, an invocation 50 external requests. Heavy work
   runs in the `AutomationRunner` Durable Object. See `docs/free-tier.md`.
 - Comment only what the code cannot say. Prefer deleting code over adding options.
@@ -80,6 +114,24 @@ TickTick, tasks or reminders. Automations never import each other.
 - Nothing is ever synchronised back. Created tasks are never changed, and Notion is never written to.
 - The table, the preview and the run share one planner, `evaluateEntry`. Change rules there, nowhere else.
 
-## Before you finish
+## Releasing a change
 
-`npm run check` passes, docs match the code, and data written by the previous version still works.
+1. `npm run check` and `npm run test:e2e` pass, and the docs match the code.
+2. If the change stores something new, `test/compat/` has a new fixture for it. If it needs a migration, the user has a
+   recent export.
+3. Commit, push to `main`, and wait for CI.
+4. `npm run deploy` runs the checks again, prints a restore point, applies migrations and deploys.
+5. `/api/health` answers, and **Automations** shows the expected next run. If not, roll the code back first and look for the
+   reason afterwards: `docs/deployment.md`.
+
+Update dependencies on purpose, not by the way: `npm outdated`, then `npm update` for compatible versions, `npm audit`, and
+both test commands. A new `compatibility_date` in `wrangler.jsonc` is a change like any other.
+
+## Known risks
+
+- Notion and TickTick are only simulated in tests. What only real accounts can prove is listed in `docs/testing.md`.
+- TickTick cannot look up a deleted task. If the answer to a create request is lost and the user deletes that task within ten
+  minutes, it is created once more.
+- A copied cookie of the current session survives a password change, see `SECURITY-REVIEW.md`.
+- After a rollback, a configuration that was saved in a newer version may not be usable, see `docs/data-model.md`.
+- An export contains no resets, see `docs/data-model.md`.

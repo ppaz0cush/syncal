@@ -8,6 +8,25 @@
 
 CI runs the first two for every push to `main` and every pull request. No automated test ever calls a real service.
 
+## Stored data of earlier versions
+
+`test/compat/` protects the user's data. Its fixtures are real: a script used an earlier version like a user does, and the
+rows it wrote were saved. Each one is tested as an upgrade, and as what an older version writes after a rollback.
+
+The tests check that the password, sessions, credentials, configuration, settings and history still work, and that the next
+run creates exactly the missing tasks. `migrations.test.ts` refuses a changed migration, and one that does more than add.
+
+**When one of these tests fails, the code is wrong, not the fixture.** Never edit a fixture or an expected value to make it
+pass: the same data is in the user's database.
+
+Add a fixture after a migration, or when something new is stored:
+
+1. If the new data needs a new situation, add it to `populate.ts`.
+2. `npm run test:record` prints the rows and the export file of the current version. Save the rows as
+   `database-<number of the last migration>.sql`, with a letter if the name exists.
+3. Add it to `FIXTURES` in `stored-data.test.ts`, and the checksum of a new migration to `migrations.test.ts`.
+4. Break the code on purpose once, to see that the test notices.
+
 ## Live checks
 
 These depend on services that cannot be tested without real tokens:

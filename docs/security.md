@@ -31,7 +31,6 @@ in [deployment.md](deployment.md#backups).
 - TickTick tokens cannot be limited to creating tasks.
 - A stranger can use up the daily free requests of the Cloudflare account. The app then stops until 00:00 UTC, and
   catches up on missed reminders afterwards. It never costs money.
-
 - While somebody guesses passwords from many addresses, you cannot sign in from a new address or do the first setup.
   Somebody who shares your address can make you wait up to 15 minutes.
 - The common limit still allows about 28,800 guesses a day, which is why the password must be random.

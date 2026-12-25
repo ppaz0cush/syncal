@@ -3,8 +3,8 @@
 Reviewed on 2026-12-25 by an independent review agent. It covered commit `b5729ca`: the source code, tests,
 dependencies, CI and Git history. The 441 automated tests passed.
 
-**Result:** one low-severity vulnerability and one robustness bug, both **open**. The review found no way for a stranger
-to get in, and none to read the stored Notion or TickTick tokens.
+**Result:** one low-severity vulnerability, still **open**, and one robustness bug, **fixed** on 2026-12-26. The review
+found no way for a stranger to get in, and none to read the stored Notion or TickTick tokens.
 
 ## Findings
 
@@ -22,16 +22,16 @@ to get in, and none to read the stored Notion or TickTick tokens.
 - **Suggested fix:** Give the current session a new token in the same database batch, and send the new cookie with the
   response.
 
-## Robustness bug
+## Robustness bug (fixed)
 
 ### An import file with an impossible time makes every later run fail
 
-- **Problem:** `at` in the transfer records of an import file accepts any number (`src/shared/api.ts`, line 321). For an
-  `uncertain` record with a value such as `8.64e15`, formatting the time throws a `RangeError` in the reminder's
-  `run.ts`, line 128. The app cannot resolve such a record.
-- **Impact:** Reminders stop. This needs a crafted file that the signed-in owner imports.
-- **Until it is fixed:** Import only files that you exported yourself.
-- **Suggested fix:** Accept only whole, non-negative times that are not in the future.
+- **Problem:** `at` in the transfer records of an import file accepted any number. For an `uncertain` record with a value
+  such as `8.64e15`, formatting the time threw a `RangeError` in the reminder's `run.ts`. The app could not resolve such a
+  record.
+- **Impact:** Reminders stopped. This needed a crafted file that the signed-in owner imports.
+- **Fix:** Times that no date can hold are refused with the whole file, and a time in the future becomes the time of the
+  import. Tests: `test/platform/transfer.test.ts`, `test/platform/effects.test.ts`.
 
 ## Accepted risks
 
