@@ -40,7 +40,7 @@ describe('setup', () => {
       status: 403,
       body: { error: { code: 'invalid_setup_token' } },
     });
-    expect(await setup({ ...SETUP, password: 'too short' })).toMatchObject({
+    expect(await setup({ ...SETUP, password: '8 chars.' })).toMatchObject({
       status: 400,
       body: { error: { code: 'invalid_input', details: [{ path: 'password' }] } },
     });
