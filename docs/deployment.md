@@ -53,7 +53,7 @@ rollback to a version from before a Durable Object class was added or removed.
 
 - **Settings > Export data** saves settings, automations, reminder settings of single entries and the transfer records
   as JSON. It contains no passwords, tokens or history. Do this now and then, and before risky changes.
-- **D1 Time Travel** restores the database to any minute of the last 7 days. It is always on.
+- **D1 Time Travel** restores an earlier state of the database from the last 7 days. It is always on.
 - A full SQL dump: `mkdir -p backups && npx wrangler d1 export syncal --remote --output backups/syncal.sql`. It contains
   the password hash and the encrypted credentials, so keep it private. Git ignores `backups/`.
 
@@ -74,14 +74,18 @@ automations switched on and a run waiting. So nothing may run between the restor
    npx wrangler d1 execute syncal --remote --command "
      UPDATE automations SET enabled = 0, next_run_at = NULL, follow_up_at = NULL, follow_up_input = NULL;
      DELETE FROM runs WHERE status IN ('queued', 'running');
-     DELETE FROM sessions;"
+     DELETE FROM sessions;" &&
+   npm run db:migrate:remote
    ```
 
-3. If the restored time is before the last update of the app, run `npm run db:migrate:remote`.
-4. Sign in and import the export from step 1. Importing adds the missing transfer records and never removes any.
-5. Check **Preview next run**, then switch the automations on.
+   If the second or third command fails, repeat it before anything else.
+3. Sign in with the password of that time, and import the export from step 1. Importing adds the missing transfer records
+   and never removes any.
+4. Check **Preview next run**, then switch the automations on.
 
-If the second command fails, repeat it before anything else.
+A restore by time uses the last saved point before it. In a test on this database that was half an hour earlier than
+asked, and older than the last update, which is why the migrations always have to run. A bookmark is exact: note the one
+from `npx wrangler d1 time-travel info syncal` before a risky change, and restore it with `--bookmark=<bookmark>`.
 
 ### Move to a new account or database
 
