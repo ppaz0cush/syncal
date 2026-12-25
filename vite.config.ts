@@ -8,6 +8,8 @@ export default defineConfig({
   build: {
     // The content security policy does not allow data: scripts or fonts.
     assetsInlineLimit: 0,
+    // Libraries change rarely, so browsers keep them when only the app is updated.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } } },
   },
   server: {
     port: 5173,

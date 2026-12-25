@@ -22,5 +22,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     exclude: ['test/e2e/**', 'node_modules/**'],
     setupFiles: ['./test/setup.ts'],
+    // Some WSL hosts have a wall clock that briefly jumps ahead by seconds, which Vitest counts as test time.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });
