@@ -1,0 +1,100 @@
+# Deployment
+
+The app runs in one Cloudflare account on the Workers Free plan, at `https://syncal.<your subdomain>.workers.dev`.
+
+## First deployment
+
+Requires Node.js 22 or newer and a Cloudflare account. In a copy of this repository:
+
+```sh
+npm ci
+npx wrangler login
+npx wrangler d1 create syncal            # copy the printed id into "database_id" in wrangler.jsonc
+
+umask 077
+echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" > ~/syncal-secrets.env
+echo "SETUP_TOKEN=$(openssl rand -hex 24)"      >> ~/syncal-secrets.env
+
+npm run build
+npm run db:migrate:remote
+npx wrangler deploy --secrets-file ~/syncal-secrets.env
+```
+
+Then open the address that is printed and continue with [setup.md](setup.md).
+
+Browsers always use HTTPS for `workers.dev`. If you add your own domain, also turn on **Always Use HTTPS** for it in the
+Cloudflare dashboard.
+
+Keep `ENCRYPTION_KEY` in a password manager. Without it, the saved Notion and TickTick credentials cannot be read, and
+you would have to enter them again. Everything else is unaffected.
+
+## Update
+
+```sh
+npm ci && npm run check && npm run deploy
+```
+
+`npm run deploy` builds, applies new migrations, then deploys. Data, secrets and schedules stay. Migrations run first,
+because they only add things that the old version ignores. A run that is interrupted by the update continues by itself.
+
+After every update, check that `/api/health` answers and that **Automations** shows the expected next run.
+
+## Roll back the code
+
+```sh
+npx wrangler deployments list
+npx wrangler rollback <version id>
+```
+
+This does not touch the database, and it does not need to: older versions work with newer schemas. Cloudflare refuses a
+rollback to a version from before a Durable Object class was added or removed.
+
+## Backups
+
+- **Settings > Export data** saves settings, automations, reminder settings of single entries and the transfer records
+  as JSON. It contains no passwords, tokens or history. Do this now and then, and before risky changes.
+- **D1 Time Travel** restores the database to any minute of the last 7 days. It is always on.
+- A full SQL dump: `mkdir -p backups && npx wrangler d1 export syncal --remote --output backups/syncal.sql`. It contains
+  the password hash and the encrypted credentials, so keep it private. Git ignores `backups/`.
+
+## Recovery
+
+### Restore the database after bad data
+
+An older state of the database does not know the transfers made since then, and would repeat them. So:
+
+1. Switch the automations off and export the data in the app.
+2. `npx wrangler d1 time-travel restore syncal --timestamp=<time, for example 2027-01-10T08:00:00Z>`
+3. Switch the automations off again, because the old state may have them switched on. Do this before the next scheduled
+   run.
+4. Import the export from step 1. Importing adds the missing transfer records and never removes any.
+5. Check **Preview next run**, then switch the automations on.
+
+### Move to a new account or database
+
+Deploy as above, sign in, add the connections again, and import the export file. Then select the connections in the
+setup, check the preview and enable the automation. Imported automations are never enabled automatically.
+
+### Reset the password
+
+```sh
+npx wrangler d1 execute syncal --remote --command "DELETE FROM sessions; DELETE FROM auth_credential;"
+```
+
+The app then asks for the setup token and a new password. Nothing else is lost. If you no longer have the token, set a
+new one first with `npx wrangler secret put SETUP_TOKEN`. Do this without a break: until the password is set, the setup
+token is the only protection.
+
+### Change the encryption key
+
+1. `npx wrangler secret put ENCRYPTION_KEY_PREVIOUS` with the current key.
+2. `npx wrangler secret put ENCRYPTION_KEY` with a new one from `openssl rand -base64 32`.
+3. Wait for the hourly maintenance, which encrypts all credentials again, and test the connections in the app.
+4. `npx wrangler secret delete ENCRYPTION_KEY_PREVIOUS`
+
+If the current key is lost, skip steps 1, 3 and 4 and enter the credentials of every connection again.
+
+## Logs
+
+`npx wrangler tail syncal` shows live logs, and the dashboard keeps those of the last 3 days. They contain error codes and
+places in the code, but no credentials and no text from Notion or TickTick.

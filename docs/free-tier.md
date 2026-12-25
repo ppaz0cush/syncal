@@ -1,0 +1,40 @@
+# Free tier
+
+The app needs only the Workers Free plan and no payment method. If a daily limit is reached, requests fail until 00:00
+UTC. The free plan never bills. Limits as of December 2026, see the Cloudflare documentation for
+[Workers](https://developers.cloudflare.com/workers/platform/limits/),
+[D1](https://developers.cloudflare.com/d1/platform/pricing/) and
+[Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/).
+
+| Resource | Free limit | Expected use | Share |
+| --- | --- | --- | --- |
+| Worker requests | 100,000 per day | Up to a few hundred | < 1 % |
+| Durable Object requests | 100,000 per day | About 100 | < 1 % |
+| Durable Object duration | 13,000 GB-s per day | Less than 4 GB-s per run | < 1 % |
+| D1 rows read | 5 million per day | Less than 50,000 | 1 % |
+| D1 rows written | 100,000 per day | Tens to hundreds | < 1 % |
+| D1 storage | 500 MB per database | About 1 MB per 1,000 transfers | < 1 % |
+| Cron triggers | 5 per account | 1, for any number of automations | |
+| D1 databases | 10 per account | 1 | |
+
+The expected use is an estimate for one user, one daily automation and a few hundred Notion entries. The dashboard under
+**Workers & Pages > syncal > Metrics** shows the real numbers.
+
+These limits belong to the account, so other Workers in it share them.
+
+## Limits that shape the code
+
+- **10 ms of CPU per request.** Anything heavy runs in a Durable Object, which has 30 s: runs, tables with Notion
+  entries, password hashing, export and import.
+- **50 external requests per invocation.** A run stops at about 45 and continues in a follow-up run a minute later. One
+  run creates at most 15 tasks.
+- **Rate limits of Notion and TickTick.** Reading waits as long as `Retry-After` asks, up to 20 seconds, and is then
+  repeated. Creating a task is never repeated within a run. What is left is done by the next run.
+
+## Where it could get tight
+
+| What | When | What to do |
+| --- | --- | --- |
+| Notion entries with a date | More than 3,000 | The app says that not every entry was checked. 100 entries cost one external request, so `MAX_ENTRIES` can only be raised a little. |
+| Crons of the account | Other projects use all 5 | syncal needs one. It is a safety net, so the automations keep running without it, but old history is no longer deleted. |
+| Many automations that run every few minutes | Hundreds of runs per hour | Durable Object duration is the first limit. Use longer intervals. |

@@ -297,7 +297,7 @@ export interface UnresolvedTransfer {
 }
 
 export interface NerPreview extends NerEntryList {
-  /** Tasks the next run would create, in creation order. */
+  /** Tasks the next run would create, in creation order. At most MAX_TRANSFERS_PER_RUN; later runs do the rest. */
   tasks: { pageId: string; task: PlannedTask }[];
 }
 

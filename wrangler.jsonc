@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "syncal",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "e916aa4b-09b9-499d-9f1c-c6759ccb1bec",
       "migrations_dir": "migrations"
     }
   ],
