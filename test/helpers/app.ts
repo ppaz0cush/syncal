@@ -16,9 +16,6 @@ declare global {
   }
 }
 
-// The clock of some hosts, such as WSL 2, jumps by several seconds now and then, which vitest counts as test time.
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
-
 export const ORIGIN = 'https://syncal.test';
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
