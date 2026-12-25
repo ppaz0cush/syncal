@@ -1,0 +1,18 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+// Vite builds only the web app. Wrangler bundles the Worker (src/worker) and serves dist/ as static assets.
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  build: {
+    // The content security policy does not allow data: scripts or fonts.
+    assetsInlineLimit: 0,
+  },
+  server: {
+    port: 5173,
+    strictPort: true,
+    // Keep the original Host header: the Worker compares it with Origin.
+    proxy: { '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false } },
+  },
+});

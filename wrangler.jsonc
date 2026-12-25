@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ze-automation",
+  "main": "./src/worker/index.ts",
+  "compatibility_date": "2026-12-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "upload_source_maps": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ze-automation",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "RUNNER", "class_name": "AutomationRunner" },
+      { "name": "AUTH_GUARD", "class_name": "AuthGuard" }
+    ]
+  },
+  "exports": {
+    "AutomationRunner": { "type": "durable-object", "storage": "sqlite" },
+    "AuthGuard": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // Safety net only: re-arms Durable Object alarms and prunes old history.
+  "triggers": { "crons": ["23 * * * *"] }
+}

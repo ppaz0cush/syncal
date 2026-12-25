@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.*
+backups/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+src/worker/worker-runtime.d.ts

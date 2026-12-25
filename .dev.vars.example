@@ -1,0 +1,11 @@
+# Copy to .dev.vars for local development. Never commit real values.
+
+# 32 random bytes, base64:  openssl rand -base64 32
+ENCRYPTION_KEY=
+
+# Protects first-run password setup:  openssl rand -hex 24
+SETUP_TOKEN=
+
+# Optional: point the integrations at a local mock server (see test/e2e).
+# NOTION_API_BASE=http://127.0.0.1:8799/notion
+# TICKTICK_API_BASE=http://127.0.0.1:8799/ticktick

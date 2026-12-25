@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["test/**/*.ts", "src/worker/**/*.ts", "src/shared/**/*.ts"],
+  "exclude": ["test/e2e/**"]
+}
