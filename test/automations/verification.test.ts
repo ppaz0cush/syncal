@@ -130,13 +130,26 @@ describe('an unconfirmed task that exists', () => {
     expect(creates()).toBe(1);
   });
 
-  it('stays unclear when the TickTick connection used for it was removed', async () => {
-    s.connections.delete(TICKTICK);
-    s.connections.set('new', { integrationId: 'ticktick', token: 'tp_test_secret_value' });
-    s.config = { ...s.config, tickTickConnectionId: 'new' };
-    const report = await s.run();
-    expect(report.summary).toBe('1 unclear');
-    expect(creates()).toBe(1);
+  describe('after the TickTick connection used for it was replaced, for example by a restore', () => {
+    beforeEach(() => {
+      const connection = s.connections.get(TICKTICK)!;
+      s.connections.delete(TICKTICK);
+      s.connections.set('new', connection);
+      s.config = { ...s.config, tickTickConnectionId: 'new' };
+    });
+
+    it('is found in the selected account', async () => {
+      expect((await s.run()).summary).toBe('1 task from an earlier run confirmed');
+      expect(creates()).toBe(1);
+    });
+
+    it('stays unclear if it is not there, because it may be in another account', async () => {
+      s.ticktick.tasks.length = 0;
+      const report = await s.run();
+      expect(report.summary).toBe('1 unclear');
+      expect(report.items[0]!.message).toContain('may be in another account');
+      expect(creates()).toBe(1);
+    });
   });
 
   it('is confirmed even though the entry was completed or renewed meanwhile', async () => {

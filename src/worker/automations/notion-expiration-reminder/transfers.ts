@@ -166,8 +166,8 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
     if (!request) {
       throw new AppError('transfer_unverifiable', 'The details of this attempt cannot be read. Check TickTick yourself.');
     }
-    const { connectionId, createdOn, expiresOn, url } = request;
-    const ticktick = await ctx.connect(tickTickIntegration, connectionId);
+    const { createdOn, expiresOn, url } = request;
+    const { ticktick, connectionId } = await openForLookup(ctx, request.connectionId);
 
     const yesterday = startOfDay(addDays(createdOn, -1), ctx.timeZone);
     const dayAfterTomorrow = startOfDay(addDays(createdOn, 2), ctx.timeZone);
@@ -213,8 +213,32 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
       }
     }
     if (problem !== null) throw problem;
+    if (connectionId !== request.connectionId) {
+      throw new AppError(
+        'account_unknown',
+        'The TickTick connection of this attempt was removed. The task is not in the selected account, but it may be in another account. Check TickTick and decide yourself.',
+      );
+    }
     return null;
   };
+}
+
+/**
+ * The connection that made the attempt, or the selected one if that was removed, for example by a restore. Finding the
+ * task there is proof. Not finding it proves nothing, because it can be a different account.
+ */
+async function openForLookup(
+  ctx: Context,
+  original: string,
+): Promise<{ ticktick: TickTickClient; connectionId: string }> {
+  try {
+    return { ticktick: await ctx.connect(tickTickIntegration, original), connectionId: original };
+  } catch (error) {
+    const selected = ctx.config.tickTickConnectionId;
+    const removed = error instanceof AppError && error.code === 'connection_missing';
+    if (!removed || !selected || selected === original) throw error;
+    return { ticktick: await ctx.connect(tickTickIntegration, selected), connectionId: selected };
+  }
 }
 
 function textOf(task: TickTickTask): string {

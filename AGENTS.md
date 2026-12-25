@@ -44,6 +44,7 @@ TickTick, tasks or reminders. Automations never import each other.
    running again. History cleanup deletes from `runs` and `run_items` only.
 2. **Every external write goes through `ctx.effects.executeOnce`** with a stable key, and every run starts with
    `ctx.effects.verifyUnresolved`. Never call a create endpoint directly and never add automatic retries around one.
+   The only exception is a connection diagnostic, which the user starts by hand and which cleans up after itself.
 3. **An unclear outcome is not a failure.** Timeouts, 5xx and unreadable responses must be verified before a retry.
 4. **Never rename** an integration `id`, an automation `type`, or the format of an effect key. They are stored data.
 5. **Migrations are append-only.** Add a new numbered file; never edit an applied one. Only additive changes, so that the
