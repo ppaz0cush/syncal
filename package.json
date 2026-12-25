@@ -38,12 +38,13 @@
     "types": "wrangler types src/worker/worker-runtime.d.ts --include-env false",
     "lint": "oxlint --deny-warnings src test",
     "test": "vitest run",
-    "typecheck": "npm run types --silent && tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json",
+    "typecheck": "npm run types --silent && tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json && tsc -p tsconfig.e2e.json",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "dev:worker": "wrangler dev --port 8787",
     "dev:web": "vite",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "test:e2e": "npm run build && playwright test"
   }
 }

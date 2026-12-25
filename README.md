@@ -1,0 +1,43 @@
+# syncal
+
+A private, single-user web app that runs personal background automations on Cloudflare's free tier.
+
+The first automation is the **Notion Expiration Reminder**. It reads a Notion database, and shortly before an entry
+expires it creates one TickTick task that shows up in Today: `Example subscription — Expires 10/01/2027`, with a link
+to the Notion page. It creates that task once per entry and expiration date, whatever happens in between.
+
+- **Automations**: status, schedule, last and next run, run now, retry, configuration
+- **History**: every run with its results and errors
+- **Integrations**: several accounts per service, credentials encrypted and never shown again
+- **Settings**: time zone, history retention, password, sessions, export and import
+
+Built with TypeScript, React, Hono, Cloudflare Workers, D1 and Durable Objects. One Worker serves everything.
+
+## Local development
+
+Requires Node.js 22 or newer. No Cloudflare account is needed.
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars     # fill in ENCRYPTION_KEY and SETUP_TOKEN as described there
+npm run db:migrate:local
+npm run dev                        # http://localhost:5173
+```
+
+To try it without real accounts, start `node test/e2e/mock-server.mjs`, uncomment the two mock URLs in `.dev.vars`, and
+use the tokens `notion-valid` and `ticktick-valid`.
+
+`npm run check` runs lint, type checks, tests and the build. `npm run test:e2e` runs the browser tests.
+
+## Documentation
+
+| Page | Content |
+| --- | --- |
+| [Setup](docs/setup.md) | First use, Notion and TickTick credentials, troubleshooting |
+| [Deployment](docs/deployment.md) | Deploying, updating, rolling back, backups and recovery |
+| [Architecture](docs/architecture.md) | How it works, and why it was built this way |
+| [Extending](docs/extending.md) | Adding an integration, an automation or a configuration page |
+| [Testing](docs/testing.md) | Test layers, and what has to be tested with real accounts |
+| [Free tier](docs/free-tier.md) | Limits, expected usage and future bottlenecks |
+| [Security](docs/security.md) | Sign-in, secrets and threat model |
+| [AGENTS.md](AGENTS.md) | Rules and conventions for AI agents working on this repository |

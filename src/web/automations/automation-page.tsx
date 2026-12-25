@@ -104,7 +104,10 @@ function RecentRunsRow({ automation, defaultOpen }: { automation: AutomationDeta
             <>
               <RunLine run={lastRun} />
               {lastRun.status === 'success' || lastRun.status === 'skipped' ? (
-                <span className="text-muted"> · {runText(lastRun)}</span>
+                <span className="text-muted">
+                  <span className="max-md:hidden"> · </span>
+                  {runText(lastRun)}
+                </span>
               ) : null}
             </>
           ) : (
