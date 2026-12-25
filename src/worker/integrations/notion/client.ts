@@ -154,7 +154,7 @@ export class NotionClient {
     const found = new Map<string, NotionDataSourceSummary>();
     for (const result of results) {
       if (result.object !== 'data_source') continue;
-      const source = this.parse(dataSourceSchema, result);
+      const source = this.http.parse(dataSourceSchema, result);
       if (!source.in_trash) found.set(source.id, toSummary(source));
     }
     return [...found.values()];
@@ -192,7 +192,7 @@ export class NotionClient {
     const pages = new Map<string, NotionPage>();
     for (const result of results) {
       if (result.object !== 'page') continue;
-      const page = this.parse(pageSchema, result);
+      const page = this.http.parse(pageSchema, result);
       pages.set(page.id, {
         id: page.id,
         url: page.url,
@@ -239,12 +239,6 @@ export class NotionClient {
       // Searching and querying use POST, but only read.
       idempotent: true,
     });
-    return this.parse(schema, body);
-  }
-
-  private parse<Schema extends z.ZodType>(schema: Schema, value: unknown): z.infer<Schema> {
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) throw this.http.badResponse();
-    return parsed.data;
+    return this.http.parse(schema, body);
   }
 }

@@ -1,0 +1,144 @@
+{
+  "format": "syncal-export",
+  "version": 1,
+  "exportedAt": 3155760240000,
+  "settings": {
+    "timeZone": "Asia/Tokyo",
+    "retentionDays": 120
+  },
+  "connections": [
+    {
+      "id": "e703c772-41f5-41fe-972f-60331390553e",
+      "integration": "notion",
+      "name": "My notion"
+    },
+    {
+      "id": "c8566534-461f-44b7-900e-036b2324ea62",
+      "integration": "ticktick",
+      "name": "My ticktick"
+    }
+  ],
+  "automations": [
+    {
+      "id": "notion-expiration-reminder",
+      "type": "notion-expiration-reminder",
+      "schedule": {
+        "kind": "daily",
+        "time": "06:30"
+      },
+      "config": {
+        "notionConnectionId": "e703c772-41f5-41fe-972f-60331390553e",
+        "tickTickConnectionId": "c8566534-461f-44b7-900e-036b2324ea62",
+        "dataSource": {
+          "id": "11111111-2222-4333-8444-555555555555",
+          "name": "Time Track"
+        },
+        "expirationProperty": {
+          "id": "ex;p",
+          "name": "Expired"
+        },
+        "statusProperty": {
+          "id": "st@t",
+          "name": "Status"
+        },
+        "excludedStatuses": [
+          "Done"
+        ],
+        "defaultLeadDays": 7,
+        "ignoreExpiredBefore": null
+      },
+      "configVersion": 1,
+      "data": {
+        "version": 1,
+        "overrides": [
+          {
+            "pageId": "a0000000000040008000000000000002",
+            "mode": "days",
+            "days": 30
+          },
+          {
+            "pageId": "a0000000000040008000000000000007",
+            "mode": "disabled"
+          }
+        ],
+        "baseline": {
+          "date": "2070-01-01",
+          "dataSourceId": "11111111-2222-4333-8444-555555555555",
+          "expirationPropertyId": "ex;p"
+        }
+      },
+      "effects": [
+        {
+          "key": "a0000000000040008000000000000001:2070-01-05",
+          "state": "done",
+          "request": {
+            "connectionId": "c8566534-461f-44b7-900e-036b2324ea62",
+            "credentialsSetAt": 3155760000000,
+            "pageId": "a0000000000040008000000000000001",
+            "expiresOn": "2070-01-05",
+            "title": "Domain",
+            "url": "https://app.notion.com/p/a0000000000040008000000000000001",
+            "createdOn": "2070-01-01"
+          },
+          "result": {
+            "taskId": "task-1",
+            "projectId": "inbox1001",
+            "createdOn": "2070-01-01",
+            "title": "Domain — Expires 05/01/2070"
+          },
+          "at": 3155760060000
+        },
+        {
+          "key": "a0000000000040008000000000000002:2070-01-25",
+          "state": "done",
+          "request": {
+            "connectionId": "c8566534-461f-44b7-900e-036b2324ea62",
+            "credentialsSetAt": 3155760000000,
+            "pageId": "a0000000000040008000000000000002",
+            "expiresOn": "2070-01-25",
+            "title": "Insurance",
+            "url": "https://app.notion.com/p/a0000000000040008000000000000002",
+            "createdOn": "2070-01-01"
+          },
+          "result": {
+            "taskId": "task-3",
+            "projectId": "inbox1001",
+            "createdOn": "2070-01-01",
+            "title": "Insurance — Expires 25/01/2070"
+          },
+          "at": 3155760060000
+        },
+        {
+          "key": "a0000000000040008000000000000004:2070-01-07",
+          "state": "uncertain",
+          "request": {
+            "connectionId": "c8566534-461f-44b7-900e-036b2324ea62",
+            "credentialsSetAt": 3155760000000,
+            "pageId": "a0000000000040008000000000000004",
+            "expiresOn": "2070-01-07",
+            "title": "Visa",
+            "url": "https://app.notion.com/p/a0000000000040008000000000000004",
+            "createdOn": "2070-01-01"
+          },
+          "result": null,
+          "at": 3155760120000
+        },
+        {
+          "key": "a0000000000040008000000000000005:2070-01-08",
+          "state": "uncertain",
+          "request": {
+            "connectionId": "c8566534-461f-44b7-900e-036b2324ea62",
+            "credentialsSetAt": 3155760000000,
+            "pageId": "a0000000000040008000000000000005",
+            "expiresOn": "2070-01-08",
+            "title": "Card",
+            "url": "https://app.notion.com/p/a0000000000040008000000000000005",
+            "createdOn": "2070-01-01"
+          },
+          "result": null,
+          "at": 3155760180000
+        }
+      ]
+    }
+  ]
+}

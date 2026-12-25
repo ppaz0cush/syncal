@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { RunDetail, RunInfo } from '../../src/shared/api';
-import { automationRegistry } from '../../src/worker/automations/registry';
+import { automationRegistry } from '../../src/worker/platform/registry';
 import {
   advance,
   alarmOf,

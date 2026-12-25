@@ -1,5 +1,5 @@
 import type { ConnectionCheck, ConnectionTestResult } from '../../shared/api';
-import { IntegrationError } from '../platform/errors';
+import { IntegrationError } from './errors';
 
 /** Reports an expected failure of the external service as a test result. Anything else is a bug and is thrown again. */
 export function failedTest(error: unknown, checks: ConnectionCheck[] = []): ConnectionTestResult {

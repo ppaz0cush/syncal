@@ -84,14 +84,14 @@ export class TickTickClient {
       },
       idempotent: false,
     });
-    return this.parse(taskSchema, body);
+    return this.http.parse(taskSchema, body);
   }
 
   /** Null when the task does not exist. */
   async getTask(projectId: string, taskId: string): Promise<TickTickTask | null> {
     try {
       const body = await this.read('GET', taskPath(projectId, taskId));
-      return body === null ? null : this.parse(taskSchema, body);
+      return body === null ? null : this.http.parse(taskSchema, body);
     } catch (error) {
       if (isNotFound(error)) return null;
       throw error;
@@ -113,16 +113,16 @@ export class TickTickClient {
 
   /** All lists except the Inbox, which TickTick leaves out. */
   async listProjects(): Promise<TickTickProject[]> {
-    return this.parse(z.array(projectSchema), await this.read('GET', '/project'));
+    return this.http.parse(z.array(projectSchema), await this.read('GET', '/project'));
   }
 
   async getPreferences(): Promise<{ timeZone: string | null }> {
-    return this.parse(preferencesSchema, await this.read('POST', '/preference'));
+    return this.http.parse(preferencesSchema, await this.read('POST', '/preference'));
   }
 
   /** Open tasks in the Inbox. The id "inbox" is not documented for this endpoint, so do not depend on it. */
   async listInboxTasks(): Promise<TickTickTask[]> {
-    return this.parse(projectDataSchema, await this.read('GET', '/project/inbox/data')).tasks ?? [];
+    return this.http.parse(projectDataSchema, await this.read('GET', '/project/inbox/data')).tasks ?? [];
   }
 
   /** Open tasks dated within a range of at most UNDONE_RANGE_MS, in all lists unless project ids are given. */
@@ -147,7 +147,7 @@ export class TickTickClient {
 
   /** An empty answer is not an empty list: callers conclude from a list that a task does not exist. */
   private async lookup(path: string, json: Record<string, unknown>): Promise<TickTickTask[]> {
-    return this.parse(z.array(taskSchema), await this.read('POST', path, json));
+    return this.http.parse(z.array(taskSchema), await this.read('POST', path, json));
   }
 
   private read(method: 'GET' | 'POST', path: string, json?: unknown): Promise<unknown> {
@@ -166,12 +166,6 @@ export class TickTickClient {
       ...options,
     });
     return body;
-  }
-
-  private parse<Schema extends z.ZodType>(schema: Schema, value: unknown): z.infer<Schema> {
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) throw this.http.badResponse();
-    return parsed.data;
   }
 }
 

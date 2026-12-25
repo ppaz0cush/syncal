@@ -152,7 +152,7 @@ export function retryAfterSeconds(error: unknown): number | null {
   return typeof value === 'number' ? value : null;
 }
 
-export function readinessIssues(error: unknown): ReadinessIssue[] {
+function readinessIssues(error: unknown): ReadinessIssue[] {
   const value = details(error, 'not_ready');
   return Array.isArray(value) ? (value as ReadinessIssue[]) : [];
 }

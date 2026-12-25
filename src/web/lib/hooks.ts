@@ -32,7 +32,7 @@ export function useNow(): number {
   return useSyncExternalStore(subscribe, () => now);
 }
 
-export function useMediaQuery(query: string): boolean {
+function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
     (listener) => {
       const list = window.matchMedia(query);

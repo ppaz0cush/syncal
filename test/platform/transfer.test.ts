@@ -231,12 +231,16 @@ describe('invalid files', () => {
     const before = await snapshot();
     const settings = { retentionDays: 7 };
     const twice = file({}, { settings });
+    const effect = { key: 'k', state: 'uncertain' as const, request: null, result: null };
     twice.automations.push(twice.automations[0]!);
     const invalid: [unknown, string][] = [
       [{ ...file(), format: 'something-else' }, 'file.format'],
       [file({ schedule: { kind: 'daily', time: '25:00' } }, { settings }), 'file.automations.0.schedule.time'],
       [file({ data: ['a', 1] }, { settings }), 'file.automations.0.data.1'],
       [twice, 'file.automations.1.type'],
+      [{ ...file(), exportedAt: 9e15 }, 'file.exportedAt'],
+      [file({ effects: [{ ...effect, at: -1 }] }), 'file.automations.0.effects.0.at'],
+      [file({ effects: [{ ...effect, at: 9e15 }] }), 'file.automations.0.effects.0.at'],
     ];
     for (const dryRun of [true, false]) {
       for (const [content, path] of invalid) {

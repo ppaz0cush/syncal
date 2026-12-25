@@ -10,7 +10,6 @@ import {
 } from '../../shared/api';
 import { describeSchedule, nextRunAfter } from '../../shared/schedule';
 import type { Env } from '../env';
-import { integrationRegistry } from '../integrations/registry';
 import {
   checkConfig,
   configStatement,
@@ -24,6 +23,7 @@ import {
 import { createContext } from './context';
 import type { AutomationContext } from './definitions';
 import type { EffectLedger, EffectState, LedgerEntry } from './effects';
+import { integrationRegistry } from './registry';
 import { updateRunners } from './runners';
 import { loadSettings, settingsStatements } from './settings';
 import { invalidInput, parseInput } from './validation';

@@ -18,7 +18,7 @@ export function formatStartOfDay(date: LocalDate, timeZone: string): string {
 }
 
 /** Reads a TickTick date such as 2026-03-05T00:00:00.000+0000. Null when it is absent or unreadable. */
-export function parseTickTickDate(value: string | null): number | null {
+function parseTickTickDate(value: string | null): number | null {
   if (value === null) return null;
   const instant = Date.parse(value.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
   return Number.isNaN(instant) ? null : instant;

@@ -1,7 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { RunCounts, StartRunResult } from '../../shared/api';
 import { nextRunAfter, type Schedule } from '../../shared/schedule';
-import { automationRegistry } from '../automations/registry';
 import type { Env } from '../env';
 import {
   loadAutomation,
@@ -14,6 +13,7 @@ import { createContext } from './context';
 import type { RunItemInput, RunOutcome } from './definitions';
 import { AppError, logUnexpected, toSafeError } from './errors';
 import { followUpForError, followUpForUnresolved, planFollowUp, type FollowUpRequest } from './follow-up';
+import { automationRegistry } from './registry';
 import { toRpcResult, type RpcResult } from './rpc';
 import { addItem, enqueue, findRunning, finishRun, nextDue, takeNext, type RunResult } from './run-queue';
 import { countItems, requireRetryable, type RunRow } from './runs';

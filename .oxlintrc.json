@@ -1,0 +1,112 @@
+{
+  // The layers of docs/architecture.md, enforced. When two overrides match a file, the later rule replaces the earlier.
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // Knows nothing about Vite's "?raw" imports. TypeScript checks this anyway.
+    "import/default": "off",
+    "import/no-cycle": ["error", { "ignoreTypes": true }]
+  },
+  "overrides": [
+    {
+      "files": ["src/shared/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "regex": "/(worker|web)/", "message": "Shared code runs in the Worker and in the browser." }] }
+        ]
+      }
+    },
+    {
+      "files": ["src/worker/platform/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./(modules|api|automations|integrations|index)(/|$)|/web/",
+                "message": "The platform knows modules only through platform/registry.ts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/worker/api/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./(modules|automations|integrations|index)(/|$)|/web/",
+                "message": "The API is generic. Offer an action in the automation instead."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/worker/integrations/*/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./[^.]|^\\.\\./\\.\\./(modules|api|automations|index)(/|$)|/web/",
+                "message": "An integration uses only the platform and shared code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/worker/automations/*/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./[^.]|^\\.\\./\\.\\./(modules|api|index)(/|$)|/web/",
+                "message": "An automation uses only integrations, the platform and shared code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/web/**"],
+      "plugins": ["typescript", "unicorn", "oxc", "import", "react"],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "error",
+        "no-restricted-imports": [
+          "error",
+          { "patterns": [{ "regex": "/worker/", "message": "The browser knows the Worker only through src/shared/api.ts." }] }
+        ]
+      }
+    },
+    {
+      "files": ["src/web/automations/*/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "regex": "/worker/", "message": "The browser knows the Worker only through src/shared/api.ts." },
+              { "group": ["../*", "!../registry", "!../setting-row"], "message": "Automation pages never import each other." }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

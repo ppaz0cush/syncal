@@ -1,9 +1,8 @@
 import { vi } from 'vitest';
 import { z } from 'zod';
-import { registerAutomation } from '../../src/worker/automations/registry';
-import { registerIntegration } from '../../src/worker/integrations/registry';
 import type { AutomationDefinition, IntegrationDefinition, RunContext } from '../../src/worker/platform/definitions';
 import { IntegrationError, type IntegrationErrorKind } from '../../src/worker/platform/errors';
+import { registerAutomation, registerIntegration } from '../../src/worker/platform/registry';
 
 export interface FakeConfig {
   /** Required before the automation can run. */

@@ -229,10 +229,12 @@ function EntryList({
   const counts = useMemo(() => countByStatus(entries, filter.showCompleted), [entries, filter.showCompleted]);
 
   // Rows keep their place while they are edited. They are arranged again when the view or the loaded data changes.
+  /* oxlint-disable react/exhaustive-deps -- `entries` changes with every edit, so what it depends on is listed instead */
   const order = useMemo(
     () => sortEntries(filterEntries(entries, filter), sort).map((entry) => entry.pageId),
     [list.fetchedAt, isComplete, config, today, filter, sort],
   );
+  /* oxlint-enable react/exhaustive-deps */
   const rows = useMemo(() => {
     const byId = new Map(entries.map((entry) => [entry.pageId, entry]));
     return order.flatMap((pageId) => byId.get(pageId) ?? []);

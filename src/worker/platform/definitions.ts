@@ -116,9 +116,15 @@ export interface AutomationDefinition<Config = unknown> {
   name: string;
   description: string;
   configSchema: z.ZodType<Config>;
-  /** Increase together with a `migrateConfig` step whenever the stored shape changes. */
+  /**
+   * Increase it together with a new `migrateConfig` step when older stored values would be misread. After somebody has
+   * saved in the new form, an older version of the app refuses it. See docs/data-model.md before changing it.
+   */
   configVersion: number;
-  /** Upgrades configuration written by an older version. Must keep all user data. */
+  /**
+   * Upgrades configuration written by any older version. It runs on every read until the user saves, and for old export
+   * files, so it must have no side effects, keep all user data, and never lose a step.
+   */
   migrateConfig: (config: unknown, fromVersion: number) => unknown;
   defaultConfig: Config;
   defaultSchedule: Schedule;

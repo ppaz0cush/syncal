@@ -107,7 +107,7 @@ interface FakePage extends FakeEntry {
   created: number;
 }
 
-export class FakeNotion {
+class FakeNotion {
   pages: FakePage[] = [];
   dataSources: { id: string; name: string }[] = [{ id: DATA_SOURCE_ID, name: 'Time Track' }];
   expirationId = PROPERTY_IDS.expiration;
@@ -119,7 +119,7 @@ export class FakeNotion {
   /** Notion stops a query after this many results and says so. */
   queryCap = 10_000;
 
-  add(entry: Partial<FakeEntry> = {}): FakePage {
+  add(entry: Partial<FakePage> = {}): FakePage {
     const number = this.pages.length + 1;
     const page = {
       id: `aaaaaaaa-0000-4000-8000-${String(number).padStart(12, '0')}`,

@@ -1,8 +1,8 @@
 import type { ConnectionCheck, ConnectionTestResult } from '../../../shared/api';
 import { addDays, toLocalDate } from '../../../shared/time';
+import { failedTest } from '../../platform/connection-test';
 import type { IntegrationContext } from '../../platform/definitions';
 import { IntegrationError } from '../../platform/errors';
-import { failedTest } from '../connection-test';
 import { TASK_STATUS, type TickTickClient, type TickTickTask } from './client';
 import { dayOf, startOfDay } from './dates';
 

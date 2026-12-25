@@ -1,8 +1,9 @@
 import { applyD1Migrations, reset, runDurableObjectAlarm, runInDurableObject, type D1Migration } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { vi } from 'vitest';
-import { automationRegistry } from '../../src/worker/automations/registry';
-import { integrationRegistry } from '../../src/worker/integrations/registry';
+// Registers the real modules once, before resetApp() removes them. Otherwise the first request would bring them back.
+import '../../src/worker/index';
+import { automationRegistry, integrationRegistry } from '../../src/worker/platform/registry';
 import { createSession } from '../../src/worker/platform/sessions';
 
 declare global {
@@ -16,7 +17,7 @@ declare global {
   }
 }
 
-export const ORIGIN = 'https://syncal.test';
+const ORIGIN = 'https://syncal.test';
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;

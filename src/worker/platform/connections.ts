@@ -8,11 +8,12 @@ import type {
   UpdateConnectionInput,
 } from '../../shared/api';
 import type { Env } from '../env';
-import { integrationRegistry } from '../integrations/registry';
 import { loadAutomations, usesConnection, type Automation } from './automations';
+import { failedTest } from './connection-test';
 import type { IntegrationContext, IntegrationDefinition, OpenConnection } from './definitions';
 import { AppError, IntegrationError, logUnexpected, toSafeError } from './errors';
 import { CallBudget } from './http';
+import { integrationRegistry } from './registry';
 import { loadSettings } from './settings';
 import { invalidInput, type InputProblem } from './validation';
 import { currentPrefix, decryptCredentials, encryptCredentials } from './vault';
@@ -161,7 +162,10 @@ async function check(
     result = await perform(integration.createClient(credentials, ctx), ctx);
   } catch (error) {
     logUnexpected(`${integration.id}.test`, error);
-    result = { status: statusFor(error), message: toSafeError(error).message, checks: [] };
+    result =
+      error instanceof IntegrationError
+        ? failedTest(error)
+        : { status: 'error', message: toSafeError(error).message, checks: [] };
   }
 
   // Credentials that were replaced during the test must not get the result of the old ones.
@@ -172,12 +176,6 @@ async function check(
     .bind(id, row.credentials_enc, result.status, result.message, result.accountLabel ?? null, Date.now())
     .run();
   return { connection: await getConnection(env, id), result };
-}
-
-function statusFor(error: unknown): ConnectionTestResult['status'] {
-  if (error instanceof IntegrationError && error.kind === 'auth') return 'auth_error';
-  if (error instanceof IntegrationError && error.kind === 'permission') return 'permission_error';
-  return 'error';
 }
 
 /** Client for a saved connection, for use by an automation. */

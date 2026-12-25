@@ -23,7 +23,7 @@ import {
   type FakeEntry,
 } from '../integrations/fake-services';
 
-export const NOTION = 'notion-connection';
+const NOTION = 'notion-connection';
 export const TICKTICK = 'ticktick-connection';
 
 export type RunReport = RunOutcome & { items: RunItemInput[] };

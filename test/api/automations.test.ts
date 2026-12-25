@@ -1,10 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { automationRegistry } from '../../src/worker/automations/registry';
 import { defineAction } from '../../src/worker/platform/definitions';
 import { AppError } from '../../src/worker/platform/errors';
-import { alarmOf, DAY, HOUR, MINUTE, resetApp, signedIn, START } from '../helpers/app';
+import { automationRegistry } from '../../src/worker/platform/registry';
+import { alarmOf, DAY, HOUR, MINUTE, resetApp, runAlarm, signedIn, START } from '../helpers/app';
 import { fakeAutomation, type FakeConfig } from '../helpers/fakes';
 
 let call: Awaited<ReturnType<typeof signedIn>>;
@@ -128,21 +128,25 @@ describe('configuration', () => {
     expect((await detail()).config).toEqual(COMPLETE);
   });
 
-  it('is upgraded once, together with keys that the schema does not know', async () => {
+  it('is upgraded when it is read, but stays readable for the previous version of the app until it is saved', async () => {
     fakeAutomation();
     await detail();
-    await store('{"hello":"Welcome","note":"mine"}', 1);
-    const migrateConfig = vi.fn(({ hello, ...rest }: any, from: number) =>
-      from === 1 ? { ...rest, greeting: hello, connectionId: '' } : rest,
-    );
-    fakeAutomation({ configVersion: 2, migrateConfig });
+    const old = { config: '{"hello":"Welcome"}', config_version: 1 };
+    await store(old.config, old.config_version);
+    const { run } = fakeAutomation({
+      configVersion: 2,
+      migrateConfig: ({ hello }: any, from) => (from === 1 ? { greeting: hello, connectionId: '' } : null),
+    });
 
     expect(await detail()).toMatchObject({ config: { greeting: 'Welcome', connectionId: '' }, issues: [] });
-    await detail();
-    expect(migrateConfig).toHaveBeenCalledTimes(1);
-    const stored = (await row())!;
-    expect(stored.config_version).toBe(2);
-    expect(JSON.parse(stored.config)).toEqual({ greeting: 'Welcome', connectionId: '', note: 'mine' });
+    expect((await call('POST', `${PATH}/enable`)).status).toBe(200);
+    await call('POST', `${PATH}/run`);
+    await runAlarm('greeter');
+    expect(run.mock.calls[0]![0].config).toEqual({ greeting: 'Welcome', connectionId: '' });
+    expect(await row()).toMatchObject(old);
+
+    await saveConfig(COMPLETE);
+    expect(await row()).toMatchObject({ config: JSON.stringify(COMPLETE), config_version: 2 });
   });
 
   it('is never reset when it cannot be read, but can be saved again', async () => {

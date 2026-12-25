@@ -1,7 +1,7 @@
-import { automationRegistry } from '../automations/registry';
 import type { Env } from '../env';
 import { requireDefinition } from './automations';
 import { logUnexpected } from './errors';
+import { automationRegistry } from './registry';
 import { unwrap, type RpcResult } from './rpc';
 import type { AutomationRunner } from './runner';
 

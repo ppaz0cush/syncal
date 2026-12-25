@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { IntegrationError, type IntegrationErrorKind } from './errors';
 
 /**
@@ -164,7 +165,14 @@ export class HttpClient {
     );
   }
 
-  /** Use for a 2xx response whose content does not match what the service documents. */
+  /** Validates the content of a response against what the service documents. */
+  parse<Schema extends z.ZodType>(schema: Schema, body: unknown): z.infer<Schema> {
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) throw this.badResponse();
+    return parsed.data;
+  }
+
+  /** For a successful response with content that the service does not document. */
   badResponse(): IntegrationError {
     return this.error('bad_response', 'unknown');
   }

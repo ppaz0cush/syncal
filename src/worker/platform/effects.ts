@@ -307,7 +307,8 @@ export class EffectLedger {
 
   /**
    * Merges exported entries and returns how many were added or upgraded. Existing knowledge wins, except that a
-   * restored `done` settles an effect that is failed or unclear here.
+   * restored `done` settles an effect that is failed or unclear here, and a restored unclear attempt has to be verified
+   * before a failed one is repeated. For that, its time and the result of an effect that was reset here are kept.
    */
   async restoreEntries(entries: LedgerEntry[]): Promise<number> {
     let changed = 0;
@@ -319,8 +320,11 @@ export class EffectLedger {
                (automation_id, key, state, claim_token, claimed_at, request, result, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?5, ?5)
              ON CONFLICT (automation_id, key) DO UPDATE SET
-               state = excluded.state, claim_token = excluded.claim_token, request = excluded.request,
-               result = excluded.result, error_code = NULL, error_message = NULL, updated_at = excluded.updated_at
+               state = excluded.state, claim_token = excluded.claim_token, claimed_at = excluded.claimed_at,
+               request = excluded.request,
+               result = CASE WHEN excluded.state = 'uncertain' AND excluded.result = 'null' THEN effects.result
+                 ELSE excluded.result END,
+               error_code = NULL, error_message = NULL, updated_at = excluded.updated_at
              WHERE (excluded.state = 'done' AND effects.state <> 'done')
                 OR (excluded.state = 'uncertain' AND effects.state = 'failed')`,
           )
@@ -329,7 +333,8 @@ export class EffectLedger {
             entry.key,
             entry.state,
             crypto.randomUUID(),
-            entry.at,
+            // A time in the future would keep an unclear attempt from ever being verified.
+            Math.min(entry.at, this.now()),
             JSON.stringify(entry.request ?? null),
             JSON.stringify(entry.result ?? null),
           ),

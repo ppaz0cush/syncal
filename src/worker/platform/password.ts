@@ -1,6 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
-export interface ScryptParams {
+interface ScryptParams {
   N: number;
   r: number;
   p: number;
@@ -10,7 +10,7 @@ export interface ScryptParams {
  * About 0.2 s of CPU: only affordable inside a Durable Object. The parameters are stored with each hash, so they can be
  * raised at any time. The Workers runtime rejects N * r * p above 2^20.
  */
-export const SCRYPT_PARAMS: ScryptParams = { N: 2 ** 14, r: 8, p: 5 };
+const SCRYPT_PARAMS: ScryptParams = { N: 2 ** 14, r: 8, p: 5 };
 const KEY_BYTES = 32;
 
 function derive(password: string, salt: Buffer, { N, r, p }: ScryptParams): Buffer {

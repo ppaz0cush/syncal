@@ -31,7 +31,7 @@ const CLOCK_MARGIN_MS = 60 * 60_000;
 const localDate = z.string().refine(isLocalDate);
 
 /** Stored in the ledger with every attempt, and permanently. Only add optional fields. */
-export const transferRequestSchema = z.object({
+const transferRequestSchema = z.object({
   /** The TickTick account in which an unclear attempt has to be looked up. */
   connectionId: z.string().min(1),
   credentialsSetAt: z.number().optional(),

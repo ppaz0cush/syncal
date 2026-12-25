@@ -172,7 +172,7 @@ function statusFilters({ status, leftOut }: EntrySource): NotionFilter[] {
   }));
 }
 
-export function toEntry(page: NotionPage, source: EntrySource, timeZone: string): NerEntry {
+function toEntry(page: NotionPage, source: EntrySource, timeZone: string): NerEntry {
   const title = [...page.properties.values()].find((value) => value.type === 'title');
   const expiration = page.properties.get(source.expiration.id);
   const reading = expiration ? readDate(expiration) : ({ kind: 'unusable' } as const);

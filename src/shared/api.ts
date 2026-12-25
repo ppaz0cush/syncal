@@ -294,11 +294,14 @@ export const DEFAULT_SETTINGS: AppSettings = { timeZone: 'Asia/Ho_Chi_Minh', ret
 export const EXPORT_FORMAT = 'syncal-export';
 export const EXPORT_VERSION = 1;
 
+/** Milliseconds since 1970, up to the last one that a Date can hold. */
+const instantSchema = z.int().min(0).max(8.64e15);
+
 /** User-managed data without secrets. Unknown keys must be ignored so newer files stay readable. */
 export const exportFileSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
   version: z.int().min(1),
-  exportedAt: z.number(),
+  exportedAt: instantSchema,
   settings: appSettingsSchema.partial(),
   /** Names only, so a restored instance can tell which credentials to re-enter. */
   connections: z.array(z.object({ id: z.string(), integration: z.string(), name: z.string() })),
@@ -318,7 +321,7 @@ export const exportFileSchema = z.object({
           state: z.enum(['done', 'uncertain']),
           request: z.unknown(),
           result: z.unknown(),
-          at: z.number(),
+          at: instantSchema,
         }),
       ),
     }),

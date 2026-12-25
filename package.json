@@ -44,7 +44,9 @@
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "dev:worker": "wrangler dev --port 8787",
     "dev:web": "vite",
-    "deploy": "npm run build && npm run db:migrate:remote && wrangler deploy",
+    "db:bookmark": "wrangler d1 time-travel info DB && echo 'Do not run this restore command before reading \"Restore the database after bad data\" in docs/deployment.md.'",
+    "deploy": "npm run check && npm run db:bookmark && npm run db:migrate:remote -- --force && wrangler deploy",
+    "test:record": "vitest run test/compat --mode record --silent=false -t \"data of this version\"",
     "test:e2e": "npm run build && playwright test"
   }
 }

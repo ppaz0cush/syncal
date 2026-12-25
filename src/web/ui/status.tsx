@@ -11,7 +11,7 @@ import {
 import type { ConnectionStatus, RunItemStatus, RunStatus } from '../../shared/api';
 import { cx } from './cx';
 
-export type Tone = 'ok' | 'warn' | 'bad' | 'active' | 'neutral';
+type Tone = 'ok' | 'warn' | 'bad' | 'active' | 'neutral';
 
 const tones: Record<Tone, string> = {
   ok: 'text-ok',

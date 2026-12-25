@@ -1,8 +1,8 @@
 import type { ConnectionCheck } from '../../../shared/api';
 import { isValidTimeZone, offsetMinutes } from '../../../shared/time';
+import { failedTest } from '../../platform/connection-test';
 import type { IntegrationDefinition } from '../../platform/definitions';
 import { IntegrationError } from '../../platform/errors';
-import { failedTest } from '../connection-test';
 import { TickTickClient } from './client';
 import { verifyTaskCreation } from './diagnostics';
 

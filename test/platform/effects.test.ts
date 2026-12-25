@@ -172,6 +172,29 @@ describe('export and restore', () => {
     await ledger.restoreEntries([{ key: 'k', state: 'uncertain', at: now }]);
     expect(await ledger.get('k')).toMatchObject({ state: 'done', result: 'done' });
   });
+
+  it('looks for a restored attempt from the time it was made, not from a later refused one', async () => {
+    const at = now;
+    now += 30 * SETTLE_MS;
+    await execute(() => Promise.reject(refused()));
+    await ledger.restoreEntries([{ key: 'k', state: 'uncertain', request, at }]);
+    const lookup = vi.fn(async (_record: { claimedAt: number }) => null);
+    await ledger.verifyUnresolved(lookup);
+    expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ claimedAt: at }));
+  });
+
+  it('can still verify an attempt that was exported by a clock that was ahead', async () => {
+    await ledger.restoreEntries([{ key: 'k', state: 'uncertain', at: now + 1_000 * SETTLE_MS }]);
+    now += SETTLE_MS;
+    expect((await verify(async () => null))?.status).toBe('absent');
+  });
+
+  it('keeps the result of a reset effect, which tells the old one from a new one', async () => {
+    await execute(async () => 'old');
+    await ledger.reset('k');
+    await ledger.restoreEntries([{ key: 'k', state: 'uncertain', at: now }]);
+    expect(await ledger.get('k')).toMatchObject({ state: 'uncertain', result: 'old' });
+  });
 });
 
 it('keeps the effects of different automations apart', async () => {

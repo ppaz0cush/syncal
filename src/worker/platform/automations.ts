@@ -1,9 +1,9 @@
 import type { AutomationDetail, AutomationSummary, ReadinessIssue, RunInfo } from '../../shared/api';
 import { scheduleSchema, type Schedule } from '../../shared/schedule';
-import { automationRegistry } from '../automations/registry';
 import type { Env } from '../env';
 import type { AutomationDefinition } from './definitions';
 import { AppError, logUnexpected } from './errors';
+import { automationRegistry } from './registry';
 import { parseJson } from './validation';
 
 export interface AutomationRow {
@@ -81,9 +81,7 @@ async function load(env: Env, definitions: AutomationDefinition<any>[]): Promise
     await db.batch(missing.map((definition) => createStatement(db, definition)));
     stored = await read();
   }
-  return Promise.all(
-    definitions.map((definition) => open(db, definition, stored.rows.get(definition.type)!, stored.connections)),
-  );
+  return definitions.map((definition) => open(definition, stored.rows.get(definition.type)!, stored.connections));
 }
 
 function createStatement(db: D1Database, definition: AutomationDefinition<any>): D1PreparedStatement {
@@ -101,12 +99,7 @@ function createStatement(db: D1Database, definition: AutomationDefinition<any>):
     );
 }
 
-async function open(
-  db: D1Database,
-  definition: AutomationDefinition<any>,
-  row: AutomationRow,
-  connections: Set<string>,
-): Promise<Automation> {
+function open(definition: AutomationDefinition<any>, row: AutomationRow, connections: Set<string>): Automation {
   const issues: ReadinessIssue[] = [];
   const schedule = scheduleSchema.safeParse(parseJson(row.schedule));
   if (!schedule.success) {
@@ -114,22 +107,7 @@ async function open(
   }
 
   const config = upgradeConfig(definition, parseJson(row.config), row.config_version);
-  if ('issue' in config) {
-    issues.push(config.issue);
-  } else {
-    issues.push(...checkConfig(definition, config.value, connections));
-    if (row.config_version < definition.configVersion) {
-      const upgraded = JSON.stringify(config.upgraded);
-      await db
-        .prepare(
-          `UPDATE automations SET config = ?2, config_version = ?3
-           WHERE id = ?1 AND config = ?4 AND config_version = ?5`,
-        )
-        .bind(row.id, upgraded, definition.configVersion, row.config, row.config_version)
-        .run();
-      row = { ...row, config: upgraded, config_version: definition.configVersion };
-    }
-  }
+  issues.push(...('issue' in config ? [config.issue] : checkConfig(definition, config.value, connections)));
   return {
     definition,
     row,
@@ -139,17 +117,20 @@ async function open(
   };
 }
 
-/** `upgraded` is the migrated value before validation, which would drop keys that the schema does not know. */
+/**
+ * Upgrades an older configuration in memory only. It is stored in the new form when the user saves it, so until then
+ * the previous version of the app can be deployed again and still reads it.
+ */
 export function upgradeConfig(
   definition: AutomationDefinition<any>,
   stored: unknown,
   version: number,
-): { value: any; upgraded: unknown } | { issue: ReadinessIssue } {
+): { value: any } | { issue: ReadinessIssue } {
   if (version > definition.configVersion) return { issue: CONFIG_NEWER };
   try {
     const upgraded = version < definition.configVersion ? definition.migrateConfig(stored, version) : stored;
     const parsed = definition.configSchema.safeParse(upgraded);
-    if (parsed.success) return { value: parsed.data, upgraded };
+    if (parsed.success) return { value: parsed.data };
   } catch (error) {
     logUnexpected(`${definition.type}.migrateConfig`, error);
   }

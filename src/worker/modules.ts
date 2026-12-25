@@ -1,0 +1,15 @@
+import { notionExpirationReminder } from './automations/notion-expiration-reminder';
+import { notionIntegration } from './integrations/notion';
+import { tickTickIntegration } from './integrations/ticktick';
+import { registerAutomation, registerIntegration } from './platform/registry';
+
+/**
+ * Every module of the app: one line each. An automation also needs a line in src/web/automations/registry.ts for its
+ * page. See docs/extending.md.
+ */
+export function registerModules(): void {
+  registerIntegration(notionIntegration);
+  registerIntegration(tickTickIntegration);
+
+  registerAutomation(notionExpirationReminder);
+}

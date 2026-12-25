@@ -12,7 +12,7 @@ import { moduleQuery, type ConfirmStartProps } from './registry';
 
 type Action = ConfirmStartProps['action'];
 
-export function automationLook(automation: AutomationSummary): StatusLook {
+function automationLook(automation: AutomationSummary): StatusLook {
   if (automation.issues.length > 0) return automationLooks.setup;
   return automation.enabled ? automationLooks.enabled : automationLooks.disabled;
 }

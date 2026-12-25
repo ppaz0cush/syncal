@@ -1,6 +1,6 @@
 import type { ConnectionCheck } from '../../../shared/api';
+import { failedTest } from '../../platform/connection-test';
 import type { IntegrationDefinition } from '../../platform/definitions';
-import { failedTest } from '../connection-test';
 import { NotionClient } from './client';
 
 export const notionIntegration: IntegrationDefinition<NotionClient> = {
