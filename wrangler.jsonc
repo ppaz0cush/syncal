@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "ze-automation",
+  "name": "syncal",
   "main": "./src/worker/index.ts",
   "compatibility_date": "2026-12-15",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,7 +17,7 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "ze-automation",
+      "database_name": "syncal",
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }

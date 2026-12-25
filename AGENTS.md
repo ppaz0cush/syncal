@@ -1,4 +1,4 @@
-# ZE Automation: guide for AI agents
+# syncal: guide for AI agents
 
 Personal, single-user web app that runs background automations on Cloudflare's free tier. Read this file first, then
 the page in `docs/` for the area you are changing. This is a long-lived app holding real data: **data safety comes

@@ -291,7 +291,7 @@ export const appSettingsSchema = z.object({
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 export const DEFAULT_SETTINGS: AppSettings = { timeZone: 'Asia/Ho_Chi_Minh', retentionDays: 90 };
 
-export const EXPORT_FORMAT = 'ze-automation-export';
+export const EXPORT_FORMAT = 'syncal-export';
 export const EXPORT_VERSION = 1;
 
 /** User-managed data without secrets. Unknown keys must be ignored so newer files stay readable. */
