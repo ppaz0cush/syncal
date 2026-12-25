@@ -4,7 +4,7 @@ A private, single-user web app that runs personal background automations on Clou
 
 The first automation is the **Notion Expiration Reminder**. It reads a Notion database, and shortly before an entry
 expires it creates one TickTick task that shows up in Today: `Example subscription — Expires 10/01/2027`, with a link
-to the Notion page. It creates that task once per entry and expiration date, whatever happens in between.
+to the Notion page. It creates that task once per entry and expiration date, unless you reset the entry.
 
 - **Automations**: status, schedule, last and next run, run now, retry, configuration
 - **History**: every run with its results and errors

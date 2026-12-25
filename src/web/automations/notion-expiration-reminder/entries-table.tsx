@@ -21,6 +21,7 @@ export interface EntryActions {
   setOverride: (entry: EvaluatedEntry, override: ReminderOverride) => void;
   transfer: (entry: EvaluatedEntry) => void;
   resolve: (entry: EvaluatedEntry) => void;
+  reset: (entry: EvaluatedEntry) => void;
 }
 
 interface RowProps {
@@ -302,6 +303,18 @@ function RowAction({ entry, actions }: RowProps) {
     return (
       <Button size="sm" aria-label={`Resolve the transfer of ${name}`} onClick={() => actions.resolve(entry)}>
         Resolve
+      </Button>
+    );
+  }
+  if (entry.status === 'transferred') {
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Reset the transfer of ${name}`}
+        onClick={() => actions.reset(entry)}
+      >
+        Reset
       </Button>
     );
   }

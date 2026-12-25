@@ -54,10 +54,13 @@ stateDiagram-v2
   uncertain --> done: found by the lookup
   uncertain --> failed: certainly missing, or decided by the user
   failed --> claimed: next run
+  done --> failed: reset by the user
 ```
 
 - The key says what may happen only once. For the reminder it is `<page id>:<expiration date>`.
-- `done` is final. Nothing deletes or changes these rows, not even the history cleanup.
+- `done` is never repeated by itself. Nothing deletes these rows, not even the history cleanup.
+- Only the user can make a finished operation possible again, with **Reset** on a transferred entry. This performs nothing.
+  The row keeps the id of the old task, so that a later search does not mistake it for the new one.
 - An unclear operation is checked after 10 minutes, so that a late request cannot arrive after the check. The reminder
   searches the open, completed and dismissed tasks for the Notion link and the expiration date in the description.
 - If the search cannot decide, nothing is repeated. The user decides in the app. This includes a search that finds nothing

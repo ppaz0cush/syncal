@@ -19,7 +19,7 @@ import {
 } from '../../integrations/ticktick/client';
 import { dayOf, startOfDay } from '../../integrations/ticktick/dates';
 import type { AutomationContext, OpenConnection } from '../../platform/definitions';
-import type { EffectLookup, EffectRecord, ExecuteOutcome } from '../../platform/effects';
+import { isReset, type EffectLookup, type EffectRecord, type ExecuteOutcome } from '../../platform/effects';
 import { AppError, IntegrationError, logUnexpected } from '../../platform/errors';
 import type { TransferCandidate } from './evaluation';
 
@@ -53,9 +53,14 @@ export interface TransferResult {
   manual?: true;
 }
 
-const storedResultSchema = z.looseObject({ createdOn: localDate.optional().catch(undefined) });
+const storedResultSchema = z.looseObject({
+  createdOn: localDate.optional().catch(undefined),
+  taskId: z.string().nullable().catch(null),
+});
 
-export function toTransferRecord(record: EffectRecord<unknown, unknown>): TransferRecord {
+/** Null after a reset: the entry counts as never transferred. */
+export function toTransferRecord(record: EffectRecord<unknown, unknown>): TransferRecord | null {
+  if (isReset(record)) return null;
   const at = record.updatedAt;
   switch (record.state) {
     case 'done': {
@@ -91,7 +96,10 @@ export function toManualResult(record: EffectRecord): TransferResult {
 
 export async function listUnresolvedTransfers(ctx: Context): Promise<UnresolvedTransfer[]> {
   const records = await ctx.effects.listUnresolved();
-  return records.map((record) => ({ ...describeTransfer(record), transfer: toTransferRecord(record) }));
+  return records.flatMap((record) => {
+    const transfer = toTransferRecord(record);
+    return transfer ? [{ ...describeTransfer(record), transfer }] : [];
+  });
 }
 
 // --- Creating -------------------------------------------------------------------------------------
@@ -153,6 +161,8 @@ export async function checkCreatedTask(
  * and none of them was cut off. Reading the inbox is an extra that TickTick may not support. No lookup finds a task that
  * was deleted, or that was moved to another list and also lost its date or got one after the range of `listUndone`.
  *
+ * After a reset, the task from before it does not count as the new one.
+ *
  * Transfers of the same day share the fetched lists.
  */
 export function createTransferLookup(ctx: Context): EffectLookup<unknown, TransferResult> {
@@ -172,6 +182,8 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
       throw new AppError('transfer_unverifiable', 'The details of this attempt cannot be read. Check TickTick yourself.');
     }
     const { createdOn, expiresOn, url } = request;
+    // An unclear attempt has no result of its own, so this is the task from before a reset.
+    const earlier = storedResultSchema.safeParse(record.result).data;
     const { client: ticktick, credentialsSetAt, connectionId } = await openForLookup(ctx, request.connectionId);
 
     const yesterday = startOfDay(addDays(createdOn, -1), ctx.timeZone);
@@ -207,8 +219,13 @@ export function createTransferLookup(ctx: Context): EffectLookup<unknown, Transf
         if (!source.optional || !unsupported) problem ??= error;
         continue;
       }
-      const match = tasks.find((task) => matchesTask(textOf(task), url, expiresOn));
-      if (match) {
+      const match = tasks.find((task) => task.id !== earlier?.taskId && matchesTask(textOf(task), url, expiresOn));
+      if (match && earlier?.taskId === null) {
+        problem ??= new AppError(
+          'lookup_ambiguous',
+          'TickTick has a task for this entry, but it can be the one from before the reset. Check TickTick and decide yourself.',
+        );
+      } else if (match) {
         return { taskId: match.id, projectId: match.projectId, createdOn, title: match.title ?? request.title };
       }
       if (source.limited && tasks.length >= LOOKUP_LIMIT) {

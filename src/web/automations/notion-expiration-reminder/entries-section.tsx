@@ -32,7 +32,7 @@ import { EntriesTable, sortColumns, type EntryActions, type SaveState } from './
 import { entryLooks } from './looks';
 import { PreviewDialog } from './preview';
 import { entriesQuery, storeOverride } from './queries';
-import { ResolveDialog, TransferDialog } from './transfer-dialogs';
+import { ResetDialog, ResolveDialog, TransferDialog } from './transfer-dialogs';
 
 const SAVED_VISIBLE_MS = 3_000;
 const MAX_UNRESOLVED_SHOWN = 5;
@@ -45,7 +45,7 @@ interface OverrideChange {
 
 type OpenDialog =
   | { kind: 'preview' }
-  | { kind: 'transfer'; entry: EvaluatedEntry & { expiresOn: LocalDate } }
+  | { kind: 'transfer' | 'reset'; entry: EvaluatedEntry & { expiresOn: LocalDate } }
   | { kind: 'resolve'; unresolved: UnresolvedTransfer };
 
 export function EntriesSection({ automation, config }: { automation: AutomationDetail; config: NerConfig }) {
@@ -222,6 +222,9 @@ function EntryList({
           setDialog({ kind: 'resolve', unresolved: { pageId, expiresOn, title, url, transfer } });
         }
       },
+      reset: (entry) => {
+        if (entry.expiresOn !== null) setDialog({ kind: 'reset', entry: { ...entry, expiresOn: entry.expiresOn } });
+      },
     }),
     [save],
   );
@@ -350,6 +353,14 @@ function EntryList({
 
       {dialog?.kind === 'transfer' && (
         <TransferDialog automation={automation} entry={dialog.entry} today={today} onClose={closeDialog} />
+      )}
+      {dialog?.kind === 'reset' && (
+        <ResetDialog
+          automation={automation}
+          entry={dialog.entry}
+          next={evaluateAll({ ...list, entries: [{ ...dialog.entry, transfer: null }] }, config, unsaved, today, now)[0]!}
+          onClose={closeDialog}
+        />
       )}
       {dialog?.kind === 'resolve' && (
         <ResolveDialog automation={automation} unresolved={dialog.unresolved} onClose={closeDialog} />

@@ -39,6 +39,9 @@ first use again.
 
 - A task is created once per entry and expiration date. Renaming the entry, changing its reminder, or completing or
   deleting the task does not create another one. A new expiration date does.
+- **Reset** on a transferred entry makes the app forget that transfer. This creates nothing by itself: the entry follows
+  its settings again. If its transfer date has come, the next run creates a new task, unless you disable its reminder.
+  The old task stays in TickTick.
 - The task is due on the day it is created, so it appears in Today. If the app missed some days, it catches up.
 - After that the task is yours. The app never changes it and never writes to Notion.
 - One exception to "once": if TickTick did not confirm a new task, the app looks for it about 10 minutes later. It cannot

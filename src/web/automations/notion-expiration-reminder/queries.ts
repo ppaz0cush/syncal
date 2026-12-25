@@ -78,11 +78,12 @@ export function storeOverride(automationId: string, pageId: string, override: Re
   }));
 }
 
-export function storeResolution(
+/** Null when the transfer was reset. */
+export function storeTransfer(
   automationId: string,
   pageId: string,
   expiresOn: string,
-  transfer: TransferRecord,
+  transfer: TransferRecord | null,
 ): void {
   const matches = (item: { pageId: string; expiresOn: string | null }) =>
     item.pageId === pageId && item.expiresOn === expiresOn;

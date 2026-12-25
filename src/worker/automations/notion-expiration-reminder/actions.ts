@@ -13,10 +13,11 @@ import {
 import type { LocalDate } from '../../../shared/time';
 import { notionIntegration } from '../../integrations/notion';
 import { defineAction, type AutomationAction, type AutomationContext } from '../../platform/definitions';
+import type { EffectRecord } from '../../platform/effects';
 import { AppError } from '../../platform/errors';
 import { describeProperty } from './entries';
 import { evaluateEntries, selectTransfers, type Evaluation } from './evaluation';
-import { isRequested, readRequests } from './requests';
+import { closeRequests, isRequested, readRequests } from './requests';
 import { saveOverride } from './store';
 import { listUnresolvedTransfers, toManualResult, toTransferRecord } from './transfers';
 
@@ -68,6 +69,10 @@ export const actions: Record<keyof typeof nerActionInputs, AutomationAction<NerC
   resolveTransfer: defineAction(nerActionInputs.resolveTransfer, async (ctx: Context, input) => ({
     transfer: await resolveTransfer(ctx, input.pageId, input.expiresOn, input.resolution),
   })),
+
+  resetTransfer: defineAction(nerActionInputs.resetTransfer, async (ctx: Context, { pageId, expiresOn }) => ({
+    transfer: await resetTransfer(ctx, pageId, expiresOn),
+  })),
 };
 
 async function toEntryList(ctx: Context, evaluation: Evaluation): Promise<NerEntryList> {
@@ -80,10 +85,9 @@ async function resolveTransfer(
   pageId: string,
   expiresOn: LocalDate,
   resolution: 'transferred' | 'retry',
-): Promise<TransferRecord> {
+): Promise<TransferRecord | null> {
   const key = transferKey(pageId, expiresOn);
-  const record = await ctx.effects.get(key);
-  if (!record) throw new AppError('not_found', 'This transfer does not exist.', 404);
+  const record = await getTransfer(ctx, key);
 
   const settled = record.state === 'done' ? 'transferred' : record.state === 'failed' ? 'retry' : null;
   if (settled === resolution) return toTransferRecord(record);
@@ -106,4 +110,24 @@ async function resolveTransfer(
   }
   const updated = await ctx.effects.get(key);
   return toTransferRecord(updated ?? record);
+}
+
+async function resetTransfer(ctx: Context, pageId: string, expiresOn: LocalDate): Promise<TransferRecord | null> {
+  const key = transferKey(pageId, expiresOn);
+  const { state } = await getTransfer(ctx, key);
+  if (state === 'claimed' || state === 'uncertain') {
+    throw new AppError('transfer_unresolved', 'This transfer is not finished yet, so it cannot be reset.', 409);
+  }
+  if (state === 'done') {
+    // An old "Transfer now" would otherwise make the next run create the task before its transfer date.
+    await closeRequests(ctx, new Set([key]));
+    await ctx.effects.reset(key);
+  }
+  return toTransferRecord(await getTransfer(ctx, key));
+}
+
+async function getTransfer(ctx: Context, key: string): Promise<EffectRecord> {
+  const record = await ctx.effects.get(key);
+  if (!record) throw new AppError('not_found', 'This transfer does not exist.', 404);
+  return record;
 }

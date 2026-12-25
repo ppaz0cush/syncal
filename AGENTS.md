@@ -41,7 +41,8 @@ TickTick, tasks or reminders. Automations never import each other.
 ## Rules that must not be broken
 
 1. **Never prune, rewrite or re-key the `effects` table.** It is the only thing that prevents finished operations from
-   running again. History cleanup deletes from `runs` and `run_items` only.
+   running again. History cleanup deletes from `runs` and `run_items` only. The one way back is `EffectLedger.reset`, and
+   only the user may ask for it.
 2. **Every external write goes through `ctx.effects.executeOnce`** with a stable key, and every run starts with
    `ctx.effects.verifyUnresolved`. Never call a create endpoint directly and never add automatic retries around one.
    The only exception is a connection diagnostic, which the user starts by hand and which cleans up after itself.
@@ -70,7 +71,8 @@ TickTick, tasks or reminders. Automations never import each other.
 ## Business rules of the Notion Expiration Reminder
 
 - One TickTick task per Notion entry **and expiration date**. Key: `<page id>:<expiration date>`. Renaming an entry or
-  changing its reminder setting never creates another task; a new expiration date does.
+  changing its reminder setting never creates another task; a new expiration date does, and so does a run after the
+  user has reset the entry.
 - An entry is due when `today >= expiration - lead days` in the app time zone. Missed days are caught up.
 - The task is all-day, in the Inbox, due on the day it is **created**, titled `<name> — Expires dd/MM/yyyy`, with the
   original date and the Notion URL in its description.

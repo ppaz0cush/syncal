@@ -18,7 +18,8 @@ import { ErrorNotice, Notice } from '../../ui/feedback';
 import { DateTime, Until } from '../../ui/time';
 import { useToast } from '../../ui/toast';
 import { TaskDetails } from './preview';
-import { storeResolution } from './queries';
+import { describeReset } from './entries';
+import { storeTransfer } from './queries';
 
 /** Creates the task of one entry right away, whatever its transfer date is. */
 export function TransferDialog({
@@ -85,6 +86,60 @@ export function TransferDialog({
   );
 }
 
+/** Makes the app forget a finished transfer. Creates nothing by itself. */
+export function ResetDialog({
+  automation,
+  entry,
+  next,
+  onClose,
+}: {
+  automation: AutomationDetail;
+  entry: EvaluatedEntry & { expiresOn: LocalDate };
+  /** The entry as it will be without its transfer. */
+  next: EvaluatedEntry;
+  onClose: () => void;
+}) {
+  const { pageId, expiresOn, transfer } = entry;
+  const title = entry.title || 'Untitled';
+  const toast = useToast();
+  const reset = useMutation({
+    mutationFn: () =>
+      api.action<{ transfer: TransferRecord | null }>(automation.id, 'resetTransfer', { pageId, expiresOn }),
+    onSuccess: (result) => {
+      storeTransfer(automation.id, pageId, expiresOn, result.transfer);
+      toast.success(`${title} was reset.`);
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      title="Reset this transfer"
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" data-autofocus busy={reset.isPending} onClick={() => reset.mutate()}>
+            Reset
+          </Button>
+        </>
+      }
+    >
+      <p className="[overflow-wrap:anywhere]">
+        syncal forgets that <strong className="font-medium">{title}</strong> was transferred. This creates nothing now.
+      </p>
+      <p className="mt-2">
+        {describeReset(next)}
+        {next.status === 'due' && ' If you do not want that, set “Notify before” to “Disabled” first.'}
+      </p>
+      <p className="mt-2">
+        The task{transfer?.createdOn && ` from ${formatDayMonthYear(transfer.createdOn)}`} stays in TickTick. Delete it
+        there if you do not need it anymore.
+      </p>
+      {reset.isError && <ErrorNotice error={reset.error} title="The transfer was not reset" className="mt-3" />}
+    </Dialog>
+  );
+}
+
 /** Lets the user settle a transfer whose outcome is unknown, once the original request cannot be in flight anymore. */
 export function ResolveDialog({
   automation,
@@ -100,9 +155,9 @@ export function ResolveDialog({
   const toast = useToast();
   const resolve = useMutation({
     mutationFn: (resolution: 'transferred' | 'retry') =>
-      api.action<{ transfer: TransferRecord }>(automation.id, 'resolveTransfer', { pageId, expiresOn, resolution }),
+      api.action<{ transfer: TransferRecord | null }>(automation.id, 'resolveTransfer', { pageId, expiresOn, resolution }),
     onSuccess: (result, resolution) => {
-      storeResolution(automation.id, pageId, expiresOn, result.transfer);
+      storeTransfer(automation.id, pageId, expiresOn, result.transfer);
       void queryClient.invalidateQueries({ queryKey: keys.automation(automation.id) });
       void queryClient.invalidateQueries({ queryKey: keys.automations });
       toast.success(

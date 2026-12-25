@@ -242,3 +242,41 @@ describe('distinguishing tasks', () => {
     expect(creates()).toBe(1);
   });
 });
+
+describe('an unclear creation after a reset', () => {
+  const reset = () => s.action('resetTransfer', { pageId: domain, expiresOn: '2027-01-05' });
+
+  it('is not confirmed by the task from before the reset', async () => {
+    await s.run();
+    await reset();
+    s.services.intercept(CREATE, timeout, 1);
+    await s.run();
+    settle();
+    expect((await s.run()).summary).toBe('1 task created');
+    expect(s.titles()).toHaveLength(2);
+  });
+
+  it('is confirmed by the new task', async () => {
+    await s.run();
+    await reset();
+    s.services.intercept(CREATE, answerLost, 1);
+    await s.run();
+    settle();
+    expect((await s.run()).summary).toBe('1 task from an earlier run confirmed');
+    expect(s.titles()).toHaveLength(2);
+  });
+
+  it('is left to the user when the earlier task was confirmed by hand and cannot be told apart', async () => {
+    s.services.intercept(CREATE, answerLost, 1);
+    await s.run();
+    settle();
+    await s.action('resolveTransfer', { pageId: domain, expiresOn: '2027-01-05', resolution: 'transferred' });
+    await reset();
+    s.services.intercept(CREATE, timeout, 1);
+    await s.run();
+    settle();
+    expect((await s.run()).items[0]!.message).toContain('before the reset');
+    expect(s.titles()).toHaveLength(1);
+    expect(await status()).toBe('uncertain');
+  });
+});

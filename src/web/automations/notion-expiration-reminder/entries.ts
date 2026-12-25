@@ -9,7 +9,7 @@ import {
   type NerPreview,
   type ReminderOverride,
 } from '../../../shared/automations/notion-expiration-reminder';
-import type { LocalDate } from '../../../shared/time';
+import { formatDayMonthYear, type LocalDate } from '../../../shared/time';
 import { plural, searchable } from '../../lib/format';
 
 /**
@@ -27,6 +27,22 @@ export function evaluateAll(
   return list.entries.map((entry) =>
     evaluateEntry(entry, unsaved.get(entry.pageId) ?? entry.override, entry.transfer, context),
   );
+}
+
+/** Says what a reset leads to, given the entry as it will be without its transfer. */
+export function describeReset(entry: EvaluatedEntry): string {
+  switch (entry.status) {
+    case 'due':
+      return 'Its transfer date has come, so the next run creates a new task.';
+    case 'pending':
+      return `A new task is created on ${formatDayMonthYear(entry.transferOn!)}, or when you choose “Transfer now”.`;
+    case 'excluded':
+      return `No new task is created while its status is ${entry.excludedStatus}.`;
+    case 'disabled':
+      return 'No new task is created while its reminder is disabled.';
+    default:
+      return 'No new task is created unless you choose “Transfer now”.';
+  }
 }
 
 // --- Filtering -------------------------------------------------------------------------------------

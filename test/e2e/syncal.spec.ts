@@ -273,6 +273,21 @@ test('only a new expiration date leads to another task', async () => {
   ]);
 });
 
+test('a reset entry is transferred again by the next run', async () => {
+  const before = await transferred();
+  await page.goto(REMINDER);
+  const entry = await findEntry('Home insurance');
+  await button('Reset the transfer of Home insurance').click();
+  await expect(dialog()).toContainText('the next run creates a new task');
+  await dialog().getByRole('button', { name: 'Reset' }).click();
+  await expect(entry).toContainText('Due');
+  await page.reload();
+  await expect(await findEntry('Home insurance')).toContainText('Due');
+  expect(await transferred()).toEqual(before);
+  await run('1 task created', 1);
+  expect(await transferred()).toEqual([...before, 'Home insurance'].toSorted());
+});
+
 test('a failed run is explained in the history and can be retried', async () => {
   const { today } = await mock();
   await changeEntry('Long-term item 060', { expires: today });

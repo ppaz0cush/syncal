@@ -5,7 +5,7 @@
  * possible: it records the intent in D1 *before* the call and the outcome *after* it, so a crash or an unclear
  * response is always visible and is verified against the external service before anything is repeated.
  *
- *   executeOnce   (new or failed) ──> claimed ──ok──────────────> done       final, never repeated
+ *   executeOnce   (new or failed) ──> claimed ──ok──────────────> done       never repeated by itself
  *                                        ├──refused by service──> failed     certainly not applied, may be executed again
  *                                        ├──outcome unknown─────> uncertain
  *                                        └──crash───────────────> claimed    left behind, handled like uncertain
@@ -14,10 +14,12 @@
  *                                                             ├──absent─> failed
  *                                                             └──lookup failed──> uncertain
  *
+ *   reset         done ──the user wants it to be possible again──> failed
+ *
  * `verify` never performs the effect. Whether it is still wanted is decided afterwards by the automation, because
  * its input may have changed in the meantime.
  *
- * Rows are permanent. Never prune this table and never change the key format of an existing automation.
+ * Rows are permanent, even after a reset. Never prune this table and never change the key format of an existing automation.
  */
 import { IntegrationError, toSafeError, type SafeError } from './errors';
 
@@ -42,6 +44,14 @@ export interface EffectRecord<Request = unknown, Result = unknown> {
   verifyAttempts: number;
   /** For claimed and uncertain effects: the earliest time for verification or manual resolution. */
   verifyAfter: number | null;
+}
+
+/** Stored as an error code, so that older versions treat a reset effect as one that may be executed again. */
+const RESET = 'reset';
+
+/** True until the effect is executed again. Its `result` is still the one from before the reset. */
+export function isReset(record: EffectRecord): boolean {
+  return record.state === 'failed' && record.error?.code === RESET;
 }
 
 export type ExecuteOutcome<Result> =
@@ -260,6 +270,22 @@ export class EffectLedger {
          WHERE automation_id = ?1 AND key = ?2 AND state IN ('claimed', 'uncertain') AND claimed_at <= ?5`,
       )
       .bind(this.automationId, key, crypto.randomUUID(), this.now(), this.now() - SETTLE_MS)
+      .run();
+    return meta.changes > 0;
+  }
+
+  /**
+   * The user wants a completed effect to be possible once more. This performs nothing. The result is kept, because a
+   * later lookup must be able to tell the old effect from a new one. Returns false when the effect is not completed.
+   */
+  async reset(key: string): Promise<boolean> {
+    const { meta } = await this.db
+      .prepare(
+        `UPDATE effects SET state = 'failed', claim_token = ?3, error_code = ?4,
+           error_message = 'Reset by the user. It can be repeated.', updated_at = ?5
+         WHERE automation_id = ?1 AND key = ?2 AND state = 'done'`,
+      )
+      .bind(this.automationId, key, crypto.randomUUID(), RESET, this.now())
       .run();
     return meta.changes > 0;
   }

@@ -167,3 +167,60 @@ describe('resolving an unclear transfer', () => {
     ]);
   });
 });
+
+describe('resetting a transfer', () => {
+  const reset = (pageId: string, expiresOn: string) => s.action('resetTransfer', { pageId, expiresOn });
+
+  it('creates nothing by itself and lets the next run create one new task', async () => {
+    const id = s.entry('Domain', '2027-01-05');
+    await s.run();
+    expect(await reset(s.page(id).id, '2027-01-05')).toEqual({ transfer: null });
+    expect(await reset(id, '2027-01-05')).toEqual({ transfer: null });
+    expect(await statuses()).toEqual({ Domain: 'due' });
+    expect(s.titles()).toHaveLength(1);
+
+    s.goTo('2027-01-04');
+    expect((await s.run()).summary).toBe('1 task created');
+    await s.run();
+    expect(s.titles()).toHaveLength(2);
+    expect((await s.list()).entries[0]!.transfer).toMatchObject({ state: 'transferred', createdOn: '2027-01-04' });
+  });
+
+  it('follows the current settings of the entry', async () => {
+    const disabled = s.entry('Disabled', '2027-01-05');
+    const completed = s.entry('Completed', '2027-01-05');
+    const later = s.entry('Later', '2027-03-01');
+    await s.run({ pageIds: [later] });
+    await s.run();
+    await s.action('setOverride', { pageId: disabled, override: { mode: 'disabled' } });
+    s.page(completed).status = 'Done';
+    for (const [pageId, date] of [[disabled, '2027-01-05'], [completed, '2027-01-05'], [later, '2027-03-01']] as const) {
+      await reset(pageId, date);
+    }
+    expect(await statuses()).toEqual({ Disabled: 'disabled', Completed: 'excluded', Later: 'pending' });
+    await s.run();
+    expect(s.titles()).toHaveLength(3);
+  });
+
+  it('forgets an earlier "Transfer now" that was settled by hand', async () => {
+    const id = s.entry('Later', '2027-03-01');
+    s.services.intercept(CREATE, timeout, 1);
+    await s.run({ pageIds: [id] });
+    s.now += SETTLE_MS;
+    await s.action('resolveTransfer', { pageId: id, expiresOn: '2027-03-01', resolution: 'transferred' });
+    await reset(id, '2027-03-01');
+    await s.run();
+    expect(s.ticktick.tasks).toEqual([]);
+    expect(await statuses()).toEqual({ Later: 'pending' });
+  });
+
+  it('refuses unknown and unclear transfers', async () => {
+    const id = s.entry('Domain', '2027-01-05');
+    await expect(reset(id, '2027-01-05')).rejects.toMatchObject({ code: 'not_found', status: 404 });
+    s.services.intercept(CREATE, answerLost, 1);
+    await s.run();
+    s.now += SETTLE_MS;
+    await expect(reset(id, '2027-01-05')).rejects.toMatchObject({ code: 'transfer_unresolved', status: 409 });
+    expect(await statuses()).toEqual({ Domain: 'uncertain' });
+  });
+});

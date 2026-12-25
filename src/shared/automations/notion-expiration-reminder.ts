@@ -263,7 +263,7 @@ export const nerActionInputs = {
   /** -> { override: ReminderOverride } */
   setOverride: z.object({ pageId: z.string().min(1).max(100), override: overrideSchema }),
   /**
-   * Manual decision for an unresolved transfer. -> { transfer: TransferRecord }
+   * Manual decision for an unresolved transfer. -> { transfer: TransferRecord | null }
    * Fails with verification_pending while the original request could still be in flight.
    */
   resolveTransfer: z.object({
@@ -272,6 +272,11 @@ export const nerActionInputs = {
     /** 'transferred': the task exists. 'retry': it does not, so it may be created again. */
     resolution: z.enum(['transferred', 'retry']),
   }),
+  /**
+   * Forgets a finished transfer, so that the entry follows its settings as if it had never been transferred. Creates
+   * nothing and leaves the task in TickTick alone. -> { transfer: TransferRecord | null }, null once it is forgotten.
+   */
+  resetTransfer: z.object({ pageId: z.string().min(1).max(100), expiresOn: localDate }),
 } as const;
 
 export interface NerEntryList {

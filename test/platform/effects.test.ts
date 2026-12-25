@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EffectLedger, SETTLE_MS } from '../../src/worker/platform/effects';
+import { EffectLedger, isReset, SETTLE_MS } from '../../src/worker/platform/effects';
 import { IntegrationError } from '../../src/worker/platform/errors';
 
 const refused = () => new IntegrationError('Test', 'invalid_request', 'not_applied', 'refused', 400);
@@ -130,6 +130,22 @@ describe('manual resolution', () => {
     now += SETTLE_MS;
     expect(await ledger.markAbsent('k')).toBe(false);
     expect(await ledger.get('k')).toMatchObject({ state: 'done', result: 'original' });
+  });
+});
+
+describe('reset', () => {
+  it('makes only a completed effect possible again and keeps its row and result', async () => {
+    expect(await ledger.reset('k')).toBe(false);
+    await makeUnclear();
+    expect(await ledger.reset('k')).toBe(false);
+    await ledger.markDone('k', 'old');
+    expect(await ledger.reset('k')).toBe(true);
+    const record = (await ledger.get('k'))!;
+    expect(record).toMatchObject({ state: 'failed', result: 'old', attempts: 1 });
+    expect(isReset(record)).toBe(true);
+
+    expect(await execute(async () => 'new')).toEqual({ status: 'done', result: 'new', replayed: false });
+    expect(isReset((await ledger.get('k'))!)).toBe(false);
   });
 });
 
