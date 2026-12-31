@@ -49,6 +49,7 @@ export function listIntegrations(): IntegrationInfo[] {
     diagnostics: integration.diagnostics
       ? { label: integration.diagnostics.label, description: integration.diagnostics.description }
       : null,
+    hasUsage: integration.usage !== undefined,
   }));
 }
 
