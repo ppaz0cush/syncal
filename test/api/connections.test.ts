@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { UsageReport } from '../../src/shared/usage';
 import type { AutomationDefinition } from '../../src/worker/platform/definitions';
 import { advance, HOUR, resetApp, runAlarm, signedIn, START } from '../helpers/app';
-import { fakeAutomation, fakeIntegration, type FakeConfig } from '../helpers/fakes';
+import { fakeAutomation, fakeIntegration, type FakeClient, type FakeConfig } from '../helpers/fakes';
 
 let call: Awaited<ReturnType<typeof signedIn>>;
 
@@ -240,6 +241,48 @@ describe('use by automations', () => {
       code: 'not_ready',
       details: [{ code: 'connection_missing' }],
     });
+  });
+});
+
+describe('usage', () => {
+  const report: UsageReport = {
+    readAt: START,
+    accountName: 'Personal',
+    metrics: [],
+    apps: null,
+    unavailable: [],
+    warnings: ['Read with the token of this connection'],
+  };
+  const readUsage = async () => call('GET', `/connections/${(await list())[0].id}/usage`);
+
+  it('is read with the saved credentials on every request', async () => {
+    const usage = vi.fn(async ({ token }: FakeClient) => ({ ...report, accountName: token.slice(0, 5) }));
+    fakeIntegration({ usage });
+    await connect();
+    expect((await call('GET', '/integrations')).body.integrations).toMatchObject([{ id: 'mailbox', hasUsage: true }]);
+    expect(usage).not.toHaveBeenCalled();
+    expect(await readUsage()).toMatchObject({ status: 200, body: { ...report, accountName: 'token' } });
+    await readUsage();
+    expect(usage).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks the connection when its credentials are rejected, but not for other problems', async () => {
+    let kind: 'network' | 'auth' = 'network';
+    fakeIntegration({ usage: (client) => client.fail(kind) });
+    await connect();
+    expect(await readUsage()).toMatchObject({ status: 502, body: { error: { code: 'mailbox_network' } } });
+    expect(await list()).toMatchObject([{ status: 'ok' }]);
+    kind = 'auth';
+    expect(await readUsage()).toMatchObject({ status: 502, body: { error: { code: 'mailbox_auth' } } });
+    expect(await list()).toMatchObject([{ status: 'auth_error', statusMessage: 'Mailbox: auth' }]);
+  });
+
+  it('is refused for an integration that has none and for an unknown connection', async () => {
+    fakeIntegration();
+    await connect();
+    expect((await call('GET', '/integrations')).body.integrations).toMatchObject([{ hasUsage: false }]);
+    expect(await readUsage()).toMatchObject({ status: 400, body: { error: { code: 'not_supported' } } });
+    expect((await call('GET', '/connections/unknown/usage')).status).toBe(404);
   });
 });
 

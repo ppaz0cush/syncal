@@ -16,6 +16,7 @@ declare global {
       /** Local development and tests only: override integration base URLs. */
       NOTION_API_BASE?: string;
       TICKTICK_API_BASE?: string;
+      CLOUDFLARE_API_BASE?: string;
     }
   }
 }

@@ -7,6 +7,7 @@ import type {
   IntegrationInfo,
   UpdateConnectionInput,
 } from '../../shared/api';
+import type { UsageReport } from '../../shared/usage';
 import type { Env } from '../env';
 import { loadAutomations, usesConnection, type Automation } from './automations';
 import { failedTest } from './connection-test';
@@ -179,28 +180,47 @@ async function check(
   return { connection: await getConnection(env, id), result };
 }
 
+/** How much of its free limits the account of a connection has used. Read from the service each time, never stored. */
+export async function readUsage(env: Env, id: string): Promise<UsageReport> {
+  const row = await requireRow(env.DB, id);
+  const integration = requireIntegration(row);
+  if (!integration.usage) throw new AppError('not_supported', `${integration.name} does not report any usage.`, 400);
+  const { timeZone } = await loadSettings(env.DB);
+  const { client, ctx } = await connect(env, integration, row, { budget: new CallBudget(), timeZone });
+  return integration.usage(client, ctx);
+}
+
 /** Client for a saved connection, for use by an automation. */
 export async function openClient<Client>(
   env: Env,
   integration: IntegrationDefinition<Client>,
   connectionId: string,
-  { budget, timeZone }: Pick<IntegrationContext, 'budget' | 'timeZone'>,
+  limits: Pick<IntegrationContext, 'budget' | 'timeZone'>,
 ): Promise<OpenConnection<Client>> {
   const row = await findRow(env.DB, connectionId);
   if (row?.integration !== integration.id) {
     const message = `The selected ${integration.name} connection does not exist any more. Choose another one.`;
     throw new AppError('connection_missing', message, 409);
   }
-  const envelope = row.credentials_enc;
-  const credentials = await decryptCredentials(env, connectionId, envelope);
-  const client = integration.createClient(credentials, {
+  const { client } = await connect(env, integration, row, limits);
+  return { client, credentialsSetAt: row.credentials_set_at };
+}
+
+async function connect<Client>(
+  env: Env,
+  integration: IntegrationDefinition<Client>,
+  { id, credentials_enc: envelope }: ConnectionRow,
+  { budget, timeZone }: Pick<IntegrationContext, 'budget' | 'timeZone'>,
+): Promise<{ client: Client; ctx: IntegrationContext }> {
+  const credentials = await decryptCredentials(env, id, envelope);
+  const ctx: IntegrationContext = {
     env,
     budget,
     now: Date.now,
     timeZone,
-    onError: (error) => markRejected(env.DB, connectionId, envelope, error),
-  });
-  return { client, credentialsSetAt: row.credentials_set_at };
+    onError: (error) => markRejected(env.DB, id, envelope, error),
+  };
+  return { client: integration.createClient(credentials, ctx), ctx };
 }
 
 async function markRejected(db: D1Database, id: string, envelope: string, error: IntegrationError): Promise<void> {

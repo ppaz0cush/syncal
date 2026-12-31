@@ -1,11 +1,14 @@
 /**
- * Stand-in for Notion and TickTick in browser tests and local development. All data is synthetic and kept in memory.
+ * Stand-in for Notion, TickTick and Cloudflare in browser tests and local development. All data is synthetic and kept
+ * in memory.
  *
  *   PORT=8799 node test/e2e/mock-server.mjs
  *   NOTION_API_BASE=http://127.0.0.1:8799/notion
  *   TICKTICK_API_BASE=http://127.0.0.1:8799/ticktick
+ *   CLOUDFLARE_API_BASE=http://127.0.0.1:8799/cloudflare
  *
- * Tokens: notion-valid, notion-empty (nothing shared), ticktick-valid and ticktick-second (separate accounts).
+ * Tokens: notion-valid, notion-empty (nothing shared), ticktick-valid and ticktick-second (separate accounts),
+ * cloudflare-valid and cloudflare-limited (without the permission "D1 Read").
  *
  * Control:
  *   POST /__reset                  Restores the initial data, dated relative to today, and clears the log.
@@ -44,6 +47,8 @@ const LOOKUP_LIMIT = 200;
 const UNDONE_RANGE_MS = 14 * DAY_MS;
 const ACCOUNTS = ['ticktick-valid', 'ticktick-second'];
 
+const CLOUDFLARE_ACCOUNT_ID = compact(uuid('cloudflare account'));
+
 let state;
 reset();
 
@@ -80,13 +85,16 @@ const server = createServer(async (request, response) => {
   response.writeHead(answer.status, { 'Content-Type': 'application/json', ...answer.headers });
   response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body));
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`Mock Notion and TickTick on http://127.0.0.1:${PORT}`));
+server.listen(PORT, '127.0.0.1', () => console.log(`Mock Notion, TickTick and Cloudflare on http://127.0.0.1:${PORT}`));
 
 function handle(request) {
   const { pathname } = request.url;
   if (pathname.startsWith('/__')) return control(request);
   if (pathname.startsWith('/notion/v1/')) return notion(request, pathname.slice('/notion/v1'.length));
   if (pathname.startsWith('/ticktick/open/v1/')) return tickTick(request, pathname.slice('/ticktick/open/v1'.length));
+  if (pathname.startsWith('/cloudflare/client/v4/')) {
+    return cloudflare(request, pathname.slice('/cloudflare/client/v4'.length));
+  }
   return { status: 404, body: { message: 'Unknown path' } };
 }
 
@@ -382,11 +390,146 @@ function formatDate(instant) {
   return new Date(instant).toISOString().replace('Z', '+0000');
 }
 
+// --- Cloudflare -----------------------------------------------------------------------------------
+
+function cloudflare({ method, url, body, headers }, path) {
+  const token = bearer(headers);
+  if (token !== 'cloudflare-valid' && token !== 'cloudflare-limited') {
+    return cloudflareError(403, 9109, 'Invalid access token');
+  }
+  if (method === 'POST' && path === '/graphql') {
+    return ok({ data: { viewer: { accounts: [cloudflareAnalytics(body.query)] } }, errors: null });
+  }
+  if (method !== 'GET') return cloudflareError(405, 10405, 'Method not allowed');
+  if (path === '/accounts') {
+    return ok({ success: true, result: [{ id: CLOUDFLARE_ACCOUNT_ID, name: 'Sample account' }] });
+  }
+
+  const { lists, scripts } = cloudflareAccount();
+  const resource = path.replace(`/accounts/${CLOUDFLARE_ACCOUNT_ID}/`, '');
+  if (resource === 'd1/database' && token === 'cloudflare-limited') {
+    return cloudflareError(403, 10000, 'Authentication error');
+  }
+  const list = lists[resource];
+  if (list) {
+    const size = Number(url.searchParams.get('per_page') ?? 100);
+    const start = (Number(url.searchParams.get('page') ?? 1) - 1) * size;
+    const result = list.slice(start, start + size);
+    return ok({ success: true, result, result_info: { total_count: list.length, per_page: size } });
+  }
+  const [, script, part] = /^workers\/scripts\/([^/]+)\/(settings|schedules)$/.exec(resource) ?? [];
+  if (scripts[script]) return ok({ success: true, result: scripts[script][part] });
+  return cloudflareError(404, 7003, 'Could not route to the requested resource');
+}
+
+function cloudflareError(status, code, message) {
+  return { status, body: { success: false, errors: [{ code, message }], messages: [], result: null } };
+}
+
+/** The Worker "shop-api" and the Pages project "shop-site" share the database "orders". */
+function cloudflareAccount() {
+  const orders = uuid('orders');
+  const cache = compact(uuid('cache'));
+  const deployment = (offset) => ({ created_on: `${utcDay(offset)}T00:00:00Z`, is_skipped: false });
+  return {
+    lists: {
+      'workers/scripts': [{ id: 'shop-api' }],
+      'workers/durable_objects/namespaces': [{ id: compact(uuid('cart')), script: 'shop-api', class: 'Cart' }],
+      workflows: [],
+      'pages/projects': [
+        {
+          name: 'shop-site',
+          production_script_name: 'pages-worker--1001-production',
+          preview_script_name: 'pages-worker--1001-preview',
+          latest_deployment: deployment(0),
+          deployment_configs: { production: { d1_databases: { DB: { id: orders } } }, preview: {} },
+        },
+      ],
+      'pages/projects/shop-site/deployments': [deployment(0), deployment(-40)],
+      'd1/database': [
+        { uuid: orders, name: 'orders', file_size: 210_000_000 },
+        { uuid: uuid('archive'), name: 'archive', file_size: 90_000_000 },
+      ],
+      'storage/kv/namespaces': [{ id: cache, title: 'cache' }],
+      queues: [],
+      'vectorize/v2/indexes': [],
+      'hyperdrive/configs': [],
+      subscriptions: [
+        {
+          rate_plan: { id: 'r2_paid' },
+          state: 'Paid',
+          current_period_start: `${utcDay(-10)}T00:00:00Z`,
+          current_period_end: `${utcDay(20)}T00:00:00Z`,
+        },
+      ],
+    },
+    scripts: {
+      'shop-api': {
+        schedules: { schedules: [{ cron: '*/15 * * * *' }, { cron: '0 3 * * *' }] },
+        settings: {
+          bindings: [
+            { type: 'd1', name: 'DB', database_id: orders },
+            { type: 'kv_namespace', name: 'CACHE', namespace_id: cache },
+            { type: 'r2_bucket', name: 'IMAGES', bucket_name: 'images' },
+            { type: 'plain_text', name: 'GREETING', text: 'plain text that must not be shown' },
+          ],
+        },
+      },
+    },
+  };
+}
+
+/** Only the rows written are close to their limit: 93,500 of 100,000. */
+function cloudflareAnalytics(query) {
+  const namespaceId = compact(uuid('cache'));
+  const objects = { namespaceId: compact(uuid('cart')) };
+  const image = { bucketName: 'images', storageClass: 'Standard' };
+  const days = Array.from({ length: 11 }, (_, index) => utcDay(index - 10));
+  const rows = {
+    workersInvocationsAdaptive: [{ dimensions: { scriptName: 'shop-api' }, sum: { requests: 21_400 } }],
+    pagesFunctionsInvocationsAdaptiveGroups: [
+      { dimensions: { scriptName: 'pages-worker--1001-production' }, sum: { requests: 6_300 } },
+    ],
+    d1AnalyticsAdaptiveGroups: [
+      { dimensions: { databaseId: uuid('orders') }, sum: { rowsRead: 1_250_000, rowsWritten: 93_100 } },
+      { dimensions: { databaseId: uuid('archive') }, sum: { rowsRead: 4_000, rowsWritten: 400 } },
+    ],
+    kvOperationsAdaptiveGroups: [
+      { dimensions: { namespaceId, actionType: 'read' }, sum: { requests: 18_000 } },
+      { dimensions: { namespaceId, actionType: 'write' }, sum: { requests: 120 } },
+    ],
+    kvStorageAdaptiveGroups: [{ dimensions: { namespaceId, date: utcDay(-1) }, max: { byteCount: 3_200_000 } }],
+    durableObjectsInvocationsAdaptiveGroups: [{ dimensions: objects, sum: { requests: 2_100 } }],
+    durableObjectsPeriodicGroups: [
+      {
+        dimensions: objects,
+        sum: { duration: 310.5, rowsRead: 9_000, rowsWritten: 1_100, inboundWebsocketMsgCount: 0 },
+      },
+    ],
+    durableObjectsSqlStorageGroups: [{ dimensions: { ...objects, date: utcDay(-1) }, max: { storedBytes: 1_500_000 } }],
+    r2OperationsAdaptiveGroups: [
+      { dimensions: { ...image, actionType: 'PutObject' }, sum: { requests: 1_900 } },
+      { dimensions: { ...image, actionType: 'GetObject' }, sum: { requests: 48_000 } },
+    ],
+    r2StorageAdaptiveGroups: days.map((date) => ({
+      dimensions: { ...image, date },
+      max: { payloadSize: 6_000_000_000, metadataSize: 1_000_000 },
+    })),
+  };
+  const datasets = query.matchAll(/(\w+): (\w+)\(limit: \d+, filter:/g);
+  return Object.fromEntries([...datasets].map(([, alias, dataset]) => [alias, rows[dataset] ?? []]));
+}
+
 // --- Helpers --------------------------------------------------------------------------------------
 
 /** The date this many days from today in the app's time zone. */
 function day(offset) {
   return new Date(Date.now() + OFFSET_MS + offset * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The same in UTC, which is how Cloudflare counts. */
+function utcDay(offset) {
+  return new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** The same id for the same name, so that ids survive a restart. */
