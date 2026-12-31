@@ -10,6 +10,8 @@ import { failure, json } from './fake-services';
 /** The next day in the time zone of the app, but not in UTC. */
 const NOW = Date.parse('2070-01-15T20:00:00Z');
 const DATABASE = 'd1d1d1d1-0000-4000-8000-000000000001';
+/** Keys have no dashes. */
+const DATABASE_KEY = 'd1:d1d1d1d1000040008000000000000001';
 const NAMESPACE = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
 const OBJECTS = 'd0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0';
 const QUEUE = 'cececececececececececececececece';
@@ -48,6 +50,21 @@ const unknownIds = ({ metrics }: UsageReport) => metrics.filter((entry) => entry
 const today = (dimensions: object, sum: object) => ({ at: '2070-01-15', dimensions, sum });
 
 describe('the report', () => {
+  it('recognises a resource whose id has dashes in only one of the answers', async () => {
+    const dashed = NAMESPACE.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+    cloudflare.addWorker('shop', { bindings: [{ type: 'kv_namespace', name: 'KV', namespace_id: NAMESPACE }] });
+    cloudflare.lists['storage/kv/namespaces'] = [{ id: NAMESPACE, title: 'cache' }];
+    cloudflare.usage = {
+      kvOperationsAdaptiveGroups: [today({ namespaceId: NAMESPACE, actionType: 'read' }, { requests: 7 })],
+      kvStorageAdaptiveGroups: [{ dimensions: { namespaceId: dashed, date: '2070-01-14' }, max: { byteCount: 900 } }],
+    };
+
+    const report = await readUsage();
+    expect(metric(report, 'kv.storage')).toMatchObject({ used: 900, items: [{ name: 'cache', used: 900 }] });
+    const { resources } = report.apps![0]!;
+    for (const id of ['kv.reads', 'kv.storage']) expect(resources).toContain(metric(report, id).items[0]!.key);
+  });
+
   it('adds up the account and breaks it down by resource', async () => {
     cloudflare.addWorker('shop', { crons: 2 });
     cloudflare.addWorker('blog', { crons: 1 });
@@ -109,7 +126,7 @@ describe('the report', () => {
     expect(metric(report, 'd1.rows-read')).toMatchObject({
       used: 5070,
       items: [
-        { key: `d1:${DATABASE}`, name: 'orders', used: 5000 },
+        { key: DATABASE_KEY, name: 'orders', used: 5000 },
         { key: `d1:${GONE}`, name: 'Deleted database (1a2b3c4d)', used: 70 },
       ],
     });
@@ -310,7 +327,7 @@ describe('apps', () => {
           'worker:shop',
           `do:${OBJECTS}`,
           'workflow:checkout',
-          `d1:${DATABASE}`,
+          DATABASE_KEY,
           `kv:${NAMESPACE}`,
           'r2:eu_photos',
           `queue:${QUEUE}`,
@@ -319,7 +336,7 @@ describe('apps', () => {
         ],
       },
       { key: 'worker:mailer', name: 'mailer', resources: ['worker:mailer', `queue:${QUEUE}`] },
-      { key: 'pages:site', name: 'site', resources: ['pages:site', `d1:${DATABASE}`, `kv:${NAMESPACE}`, 'r2:photos'] },
+      { key: 'pages:site', name: 'site', resources: ['pages:site', DATABASE_KEY, `kv:${NAMESPACE}`, 'r2:photos'] },
     ]);
     expect(report.warnings).toEqual([]);
     expect(JSON.stringify(report)).not.toContain(PLAIN_TEXT);
@@ -353,7 +370,7 @@ describe('what cannot be read', () => {
     const report = await readUsage();
     expect(unknownIds(report)).toEqual(['d1.storage', 'd1.databases']);
     expect(metric(report, 'd1.storage')).toMatchObject({ problem: expect.stringContaining('"D1 Read"'), items: [] });
-    expect(metric(report, 'd1.rows-read').items).toEqual([{ key: `d1:${DATABASE}`, name: 'Database d1d1d1d1', used: 5 }]);
+    expect(metric(report, 'd1.rows-read').items).toEqual([{ key: DATABASE_KEY, name: 'Database d1d1d1d1', used: 5 }]);
     expect(report.warnings).toEqual([]);
   });
 

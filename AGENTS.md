@@ -131,6 +131,7 @@ service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automation
 - R2 is the only service that bills above its free amount. Unknown operations count as the expensive class A.
 - Never request the R2 bucket list, which may be billed. Of the settings of a Worker, read only its bindings: they also
   contain the plain-text variables of other apps.
+- Cloudflare writes some ids with dashes in one answer and without them in another. Compare them through `readings.ts`.
 - Nothing is stored, cached or scheduled.
 
 ## Releasing a change

@@ -8,8 +8,13 @@ export interface Reading {
   items: UsageItem[];
 }
 
+/** Cloudflare writes the same generated id with dashes in some answers and without them in others. */
+function sameId(id: string): string {
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? id.replaceAll('-', '') : id;
+}
+
 export function keyOf(kind: ResourceKind, id: string): string {
-  return `${kind}:${id}`;
+  return `${kind}:${sameId(id)}`;
 }
 
 /** Gives the resources of one kind the key and the readable name that they have everywhere in the report. */
@@ -25,15 +30,17 @@ export function directory<Entry>(
   list: Part<Entry[]>,
   identify: (entry: Entry) => [id: string, name: string | null | undefined],
 ): Directory {
-  const names = list.ok ? new Map(list.data.map(identify)) : null;
+  const names = list.ok
+    ? new Map(list.data.map(identify).map(([id, name]): [string, typeof name] => [sameId(id), name]))
+    : null;
   const nameOf = (id: string) => {
     if (id === '') return `Unknown ${noun}`;
-    if (names && !names.has(id)) return `Deleted ${noun} (${shortId(id)})`;
-    return names?.get(id) || `${noun[0]!.toUpperCase()}${noun.slice(1)} ${shortId(id)}`;
+    if (names && !names.has(sameId(id))) return `Deleted ${noun} (${shortId(id)})`;
+    return names?.get(sameId(id)) || `${noun[0]!.toUpperCase()}${noun.slice(1)} ${shortId(id)}`;
   };
   return {
     item: (id, used) => ({ key: keyOf(kind, id), name: nameOf(id), used }),
-    mayExist: (id) => id === '' || !names || names.has(id),
+    mayExist: (id) => id === '' || !names || names.has(sameId(id)),
   };
 }
 
