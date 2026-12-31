@@ -10,6 +10,7 @@ It can also show how much of the free limits of a **Cloudflare account** is used
 
 - **Automations**: status, schedule, last and next run, run now, retry, configuration
 - **History**: every run with its results and errors
+- **Usage**: free limits of the connected Cloudflare account
 - **Integrations**: several accounts per service, credentials encrypted and never shown again
 - **Settings**: time zone, history retention, password, sessions, export and import
 
@@ -26,9 +27,8 @@ npm run db:migrate:local
 npm run dev                        # http://localhost:5173
 ```
 
-To try it without real accounts, start `node test/e2e/mock-server.mjs`, uncomment the two mock URLs in `.dev.vars`, add
-`CLOUDFLARE_API_BASE=http://127.0.0.1:8799/cloudflare` there, and use the tokens `notion-valid`, `ticktick-valid` and
-`cloudflare-valid`.
+To try it without real accounts, start `node test/e2e/mock-server.mjs`, uncomment the three mock URLs in `.dev.vars`,
+and use the tokens `notion-valid`, `ticktick-valid` and `cloudflare-valid`.
 
 Use Chrome, Edge or Firefox for this: Safari does not keep the session cookie without HTTPS. The deployed app has HTTPS.
 

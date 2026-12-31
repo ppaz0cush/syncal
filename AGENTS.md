@@ -46,6 +46,7 @@ src/worker/
   automations/<type>/       One automation each; owns its rules, actions and tables
 src/web/
   automations/<type>/       Configuration page of one automation, listed in automations/registry.ts
+  usage/                    Usage page: verdict, limits and apps of any integration that offers `usage`
 test/                       Mirrors src/
   compat/                   Data written by earlier versions. Never edit a recorded .sql or .json file, only add new ones.
   e2e/                      Browser tests and the mock Notion/TickTick/Cloudflare server
@@ -69,6 +70,7 @@ service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automation
 | A free limit of Cloudflare, or where it is documented | `src/worker/integrations/cloudflare/limits.ts` |
 | What is read from Cloudflare, and in which order | `collect.ts` there; datasets in `analytics.ts`, lists in `resources.ts` |
 | How the numbers of the usage report are calculated | `metrics.ts` there, R2 in `r2.ts`, apps in `apps.ts` |
+| When a limit needs attention, or the page says "All good" | `src/shared/usage.ts`, `judgeUsage` in `src/web/usage/summary.ts` |
 | Duplicate prevention | `src/worker/platform/effects.ts` |
 | Schedules, retries, interrupted runs | `src/worker/platform/{runner,run-queue,follow-up}.ts` |
 | Sign-in and sessions | `src/worker/platform/{auth-guard,sessions,password}.ts`, `src/worker/api/protection.ts` |

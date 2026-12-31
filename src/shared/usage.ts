@@ -57,8 +57,8 @@ export interface UsageReport {
 
 export type UsageLevel = 'ok' | 'warn' | 'critical' | 'over' | 'unknown';
 
-export const WARN_AT = 0.7;
-export const CRITICAL_AT = 0.9;
+const WARN_AT = 0.7;
+const CRITICAL_AT = 0.9;
 
 /** Share of the limit, 1 at the limit. A limit of 0 is exceeded by any usage. */
 export function usageShare(used: number, limit: number): number {
