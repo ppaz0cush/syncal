@@ -14,6 +14,7 @@ export default defineConfig({
           SETUP_TOKEN: 'test-setup-token',
           NOTION_API_BASE: 'https://notion.test',
           TICKTICK_API_BASE: 'https://ticktick.test',
+          CLOUDFLARE_API_BASE: 'https://cloudflare.test',
         },
       },
     })),

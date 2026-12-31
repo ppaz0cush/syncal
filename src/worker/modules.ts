@@ -1,4 +1,5 @@
 import { notionExpirationReminder } from './automations/notion-expiration-reminder';
+import { cloudflareIntegration } from './integrations/cloudflare';
 import { notionIntegration } from './integrations/notion';
 import { tickTickIntegration } from './integrations/ticktick';
 import { registerAutomation, registerIntegration } from './platform/registry';
@@ -10,6 +11,7 @@ import { registerAutomation, registerIntegration } from './platform/registry';
 export function registerModules(): void {
   registerIntegration(notionIntegration);
   registerIntegration(tickTickIntegration);
+  registerIntegration(cloudflareIntegration);
 
   registerAutomation(notionExpirationReminder);
 }
