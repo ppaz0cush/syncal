@@ -24,6 +24,7 @@ import type {
   UpdateConnectionInput,
 } from '../../shared/api';
 import type { Schedule } from '../../shared/schedule';
+import type { UsageReport } from '../../shared/usage';
 
 /** Any failed request. `message` can always be shown to the user. */
 export class ApiError extends Error {
@@ -126,6 +127,8 @@ export const api = {
     request<ConnectionTestResponse>('POST', `/connections/${id(connectionId)}/test`, {}),
   runDiagnostics: (connectionId: string) =>
     request<ConnectionTestResponse>('POST', `/connections/${id(connectionId)}/diagnostics`, {}),
+  usage: (connectionId: string, signal?: AbortSignal) =>
+    request<UsageReport>('GET', `/connections/${id(connectionId)}/usage`, undefined, signal),
 
   settings: (signal?: AbortSignal) => request<AppSettings>('GET', '/settings', undefined, signal),
   saveSettings: (settings: Partial<AppSettings>) => request<AppSettings>('PUT', '/settings', settings),

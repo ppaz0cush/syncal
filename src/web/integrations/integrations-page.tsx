@@ -12,6 +12,7 @@ import { Page } from '../ui/page';
 import { connectionLooks, Status } from '../ui/status';
 import { DateTime } from '../ui/time';
 import { useToast } from '../ui/toast';
+import { findUsageSource } from '../usage/summary';
 import { CheckResults } from './checks';
 import { DeleteDialog, DiagnosticsDialog } from './connection-actions';
 import { ConnectionDialog } from './connection-dialog';
@@ -74,6 +75,8 @@ export function IntegrationsPage() {
   const namesOf = (integration: IntegrationInfo) =>
     connections.data.filter((connection) => connection.integration === integration.id).map(({ name }) => name);
 
+  const usageConnectionId = findUsageSource(integrations.data, connections.data)?.connection?.id;
+
   const saved = (connection: ConnectionInfo, credentialsChanged: boolean) => {
     storeConnection(connection);
     if (credentialsChanged) test.mutate(connection.id);
@@ -91,6 +94,7 @@ export function IntegrationsPage() {
             key={integration.id}
             integration={integration}
             connections={connections.data.filter((connection) => connection.integration === integration.id)}
+            usageConnectionId={usageConnectionId}
             tests={tests}
             actions={actions}
             onAdd={() => setParams({ add: integration.id }, { replace: true, preventScrollReset: true })}
@@ -126,6 +130,7 @@ export function IntegrationsPage() {
         <DeleteDialog
           integration={targetIntegration}
           connection={target}
+          showsUsage={target.id === usageConnectionId}
           onDeleted={() => {
             setDialog(null);
             refreshConnections();
@@ -144,12 +149,14 @@ export function IntegrationsPage() {
 function IntegrationSection({
   integration,
   connections,
+  usageConnectionId,
   tests,
   actions,
   onAdd,
 }: {
   integration: IntegrationInfo;
   connections: ConnectionInfo[];
+  usageConnectionId: string | undefined;
   tests: Record<string, TestState>;
   actions: RowActions;
   onAdd: () => void;
@@ -171,7 +178,10 @@ function IntegrationSection({
       </div>
       {connections.length === 0 ? (
         <p className="border-y px-3 py-3 text-muted">
-          No connection yet. Add one to use {integration.name} in an automation.
+          No connection yet. Add one to{' '}
+          {integration.hasUsage
+            ? `see how much of the free limits of ${integration.name} is used.`
+            : `use ${integration.name} in an automation.`}
         </p>
       ) : wide ? (
         <table className="w-full border-collapse border-t">
@@ -207,7 +217,7 @@ function IntegrationSection({
                   <LastCheck connection={connection} />
                 </td>
                 <td className="px-3 py-2">
-                  <UsedBy connection={connection} />
+                  <UsedBy connection={connection} showsUsage={connection.id === usageConnectionId} />
                 </td>
                 <td className="px-2 py-1">
                   <Actions connection={connection} integration={integration} tests={tests} actions={actions} />
@@ -241,7 +251,7 @@ function IntegrationSection({
                 </dd>
                 <dt className="text-muted">Used by</dt>
                 <dd>
-                  <UsedBy connection={connection} />
+                  <UsedBy connection={connection} showsUsage={connection.id === usageConnectionId} />
                 </dd>
               </dl>
               <Actions connection={connection} integration={integration} tests={tests} actions={actions} />
@@ -281,10 +291,15 @@ function LastCheck({ connection: { lastCheckedAt } }: { connection: ConnectionIn
   return lastCheckedAt === null ? <span className="text-muted">Never</span> : <DateTime at={lastCheckedAt} />;
 }
 
-function UsedBy({ connection: { usedBy } }: { connection: ConnectionInfo }) {
-  if (usedBy.length === 0) return <span className="text-muted">Not used</span>;
+function UsedBy({ connection: { usedBy }, showsUsage }: { connection: ConnectionInfo; showsUsage: boolean }) {
+  if (usedBy.length === 0 && !showsUsage) return <span className="text-muted">Not used</span>;
   return (
     <ul>
+      {showsUsage && (
+        <li>
+          <TextLink to="/usage">Usage page</TextLink>
+        </li>
+      )}
       {usedBy.map((user) => (
         <li key={user.automationId}>
           <TextLink to={`/automations/${encodeURIComponent(user.automationId)}`}>{user.name}</TextLink>
