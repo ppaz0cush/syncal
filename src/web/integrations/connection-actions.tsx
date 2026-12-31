@@ -10,11 +10,14 @@ import { CheckResults } from './checks';
 export function DeleteDialog({
   connection,
   integration,
+  showsUsage,
   onDeleted,
   onClose,
 }: {
   connection: ConnectionInfo;
   integration: IntegrationInfo;
+  /** The Usage page reads this account. */
+  showsUsage: boolean;
   onDeleted: () => void;
   onClose: () => void;
 }) {
@@ -52,6 +55,7 @@ export function DeleteDialog({
       <p>
         The stored credentials are deleted from this app and cannot be restored. Nothing changes in your{' '}
         {integration.name} account.
+        {showsUsage && ' The Usage page will no longer show this account.'}
       </p>
       {remove.isError && <ErrorNotice error={remove.error} title="The connection was not deleted" className="mt-3" />}
     </Dialog>

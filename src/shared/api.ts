@@ -38,6 +38,7 @@
  *   DELETE /api/connections/:id                 -> OkResult          409 connection_in_use
  *   POST   /api/connections/:id/test            -> ConnectionTestResponse
  *   POST   /api/connections/:id/diagnostics     -> ConnectionTestResponse   performs real, self-cleaning writes
+ *   GET    /api/connections/:id/usage           -> UsageReport       only integrations with hasUsage; see usage.ts
  * Settings and data
  *   GET    /api/settings                        -> AppSettings
  *   PUT    /api/settings           Partial<AppSettings> -> AppSettings
@@ -230,6 +231,8 @@ export interface IntegrationInfo {
   setupSteps: string[];
   /** Optional deeper check that performs real, self-cleaning writes in the external account. */
   diagnostics: { label: string; description: string } | null;
+  /** Its connections can report the usage of their account, shown on the page Usage. */
+  hasUsage: boolean;
 }
 
 export type ConnectionStatus = 'untested' | 'ok' | 'auth_error' | 'permission_error' | 'error';

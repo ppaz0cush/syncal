@@ -18,7 +18,10 @@ automation, look for a way to do it inside the automation first.
    - Validate responses with zod, and ignore fields you do not know.
    - Never put response text into errors or logs. It can contain secrets.
 3. Implement `test` as a read-only check. Add `diagnostics` if a real write has to be verified; it must clean up.
-4. Add one line to `src/worker/modules.ts`.
+4. Add `usage` if the service has limits worth watching. It returns a `UsageReport` from `src/shared/usage.ts`, and the
+   connection then appears on the usage page. It must only read. It has the same budget as a run, about 45 requests. What
+   could not be read is `used: null` with a `problem`, never 0.
+5. Add one line to `src/worker/modules.ts`.
 
 The credential form, the setup steps, encryption, several accounts and the connection tests come from the definition.
 

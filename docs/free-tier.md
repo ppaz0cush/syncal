@@ -17,6 +17,10 @@ UTC. The free plan never bills. Limits as of December 2026, see the Cloudflare d
 | Cron triggers | 5 per account | 1, for any number of automations | |
 | D1 databases | 10 per account | 1 | |
 
+Loading the usage of a Cloudflare account costs one Worker request, one Durable Object request and a few GB-s, and stores
+nothing. It makes 30 external requests for 6 Workers, two more for each further Worker, and one for each Pages project
+with a deployment this month. This happens only on request, never on a schedule.
+
 The expected use is an estimate for one user, one daily automation and a few hundred Notion entries. The dashboard under
 **Workers & Pages > syncal > Metrics** shows the real numbers.
 
@@ -34,10 +38,16 @@ These limits belong to the account, so other Workers in it share them.
 - **Rate limits of Notion and TickTick.** Reading waits as long as `Retry-After` asks, up to 20 seconds, and is then
   repeated. Creating a task is never repeated within a run. What is left is done by the next run.
 
+## The limits that the app reports
+
+`src/worker/integrations/cloudflare/limits.ts` holds every free limit of Cloudflare, with the date it was checked and its
+source. Cloudflare has no interface for them, so a change has to be entered there by hand, and in the table above.
+
 ## Where it could get tight
 
 | What | When | What to do |
 | --- | --- | --- |
 | Open Notion entries | More than 3,000 | The app says that not every entry was checked. 100 entries cost one external request, so `MAX_ENTRIES` can only be raised a little. |
 | Crons of the account | Other projects use all 5 | syncal needs one. It is a safety net, so the automations keep running without it, but old history is no longer deleted. |
+| Usage of an account with many Workers | More than about 13 | 45 external requests are not enough to read what every Worker uses, so some apps are incomplete. From about 28, the cron triggers are unknown too. All other totals stay correct. |
 | Many automations that run every few minutes | Hundreds of runs per hour | Durable Object duration is the first limit. Use longer intervals. |

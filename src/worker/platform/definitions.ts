@@ -10,6 +10,7 @@
 import type { z } from 'zod';
 import type { CredentialField, ConnectionTestResult, ReadinessIssue, RunItemStatus, RunTrigger } from '../../shared/api';
 import type { Schedule } from '../../shared/schedule';
+import type { UsageReport } from '../../shared/usage';
 import type { Env } from '../env';
 import type { EffectLedger } from './effects';
 import type { IntegrationError } from './errors';
@@ -43,6 +44,11 @@ export interface IntegrationDefinition<Client = unknown> {
     description: string;
     run: (client: Client, ctx: IntegrationContext) => Promise<ConnectionTestResult>;
   };
+  /**
+   * Optional, read-only: how much of its free limits the account has used. A part that cannot be read becomes a metric
+   * with a `problem`. Throw only when nothing can be read.
+   */
+  usage?: (client: Client, ctx: IntegrationContext) => Promise<UsageReport>;
 }
 
 // --- Automations ----------------------------------------------------------------------------------

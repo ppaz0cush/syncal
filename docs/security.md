@@ -1,7 +1,8 @@
 # Security
 
-The app is on the public internet, has one user, and holds two valuable secrets: a TickTick token with full access to
-the account, and a Notion token that can read the shared databases.
+The app is on the public internet, has one user, and holds up to three valuable secrets: a TickTick token with full access
+to the account, a Notion token that can read the shared databases, and a Cloudflare token that can read the setup, usage
+and invoices of the account.
 
 ## Protection
 
@@ -13,7 +14,8 @@ the account, and a Notion token that can read the shared databases.
 | Stolen session | Cookie is `HttpOnly`, `Secure`, `SameSite=Strict` with the `__Host-` prefix. Sessions end after 30 days without use, can be ended in the settings, and all others end when the password changes. |
 | Another website acts in your name | Every change needs the app's own origin and a JSON body. There is no CORS. |
 | Stolen database or backup | Credentials are encrypted with AES-256-GCM and bound to their connection. The key exists only as a Worker secret. Session tokens are stored as hashes. |
-| Leaked credentials | They are never returned by the API, exported or logged. Text from Notion and TickTick never gets into errors or logs, because TickTick repeats the token in some of them. |
+| Leaked credentials | They are never returned by the API, exported or logged. Text from the services never gets into errors or logs, because TickTick repeats the token in some of them. |
+| Secrets of other Workers | The settings of a Worker can contain plain-text variables. Only the ids and names of its bindings are read from them. The rest is dropped, and never returned, logged or stored. |
 | Injected scripts | React escapes all text and blocks `javascript:` links, and the Content Security Policy allows only the app's own script files |
 | Crafted import file | It cannot contain credentials, enable an automation or remove transfer records. It can still do harm, see below. |
 
@@ -29,6 +31,9 @@ in [deployment.md](deployment.md#backups).
 - Whoever controls the Cloudflare account controls the app. Use two-factor authentication there.
 - There is no second factor in the app. Use a long, random password. For more protection, put Cloudflare Access in front.
 - TickTick tokens cannot be limited to creating tasks.
+- The Cloudflare token cannot change anything if it was created as described in [setup.md](setup.md), but whoever has it
+  can read the code and plain-text variables of all Workers, and with **Billing** also the invoices. Leave **Billing** out
+  if that is too much: only the billing period of R2 and the check of the plan need it.
 - A stranger can use up the daily free requests of the Cloudflare account. The app then stops until 00:00 UTC, and
   catches up on missed reminders afterwards. It never costs money.
 - While somebody guesses passwords from many addresses, you cannot sign in from a new address or do the first setup.
@@ -44,7 +49,7 @@ Known open issues are listed in [SECURITY-REVIEW.md](../SECURITY-REVIEW.md).
 
 ## If a secret may have leaked
 
-1. Revoke the token in TickTick or Notion, create a new one and save it in the connection.
+1. Revoke the token in TickTick, Notion or Cloudflare, create a new one and save it in the connection.
 2. Change the password, which ends all other sessions. Then sign out and in again, because the current session keeps
    its cookie.
 3. If the Cloudflare account was affected, also [change the encryption key](deployment.md#change-the-encryption-key).

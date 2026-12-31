@@ -8,7 +8,9 @@ import {
   testConnection,
   updateConnection,
 } from '../platform/connections';
-import { readBody, type AppEnv } from './request';
+import { unwrap } from '../platform/rpc';
+import { transferRunner } from '../platform/runners';
+import { jsonText, readBody, type AppEnv } from './request';
 
 export const connectionRoutes = new Hono<AppEnv>()
   .get('/', async (c) => c.json({ connections: await listConnections(c.env) }))
@@ -21,5 +23,6 @@ export const connectionRoutes = new Hono<AppEnv>()
     await deleteConnection(c.env, c.req.param('id'));
     return c.json({ ok: true });
   })
+  .get('/:id/usage', async (c) => jsonText(unwrap(await transferRunner(c.env).readUsage(c.req.param('id')))))
   .post('/:id/test', async (c) => c.json(await testConnection(c.env, c.req.param('id'))))
   .post('/:id/diagnostics', async (c) => c.json(await diagnoseConnection(c.env, c.req.param('id'))));

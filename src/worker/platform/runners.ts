@@ -10,7 +10,7 @@ export function runnerFor(env: Env, automationId: string): DurableObjectStub<Aut
   return env.RUNNER.getByName(automationId);
 }
 
-/** Not the runner of an automation, but an instance that exports and imports the data of all of them. */
+/** Not the runner of an automation, but an instance for exports, imports and usage reports. */
 export function transferRunner(env: Env): DurableObjectStub<AutomationRunner> {
   return env.RUNNER.getByName('data-transfer');
 }

@@ -4,7 +4,7 @@ const MOCK_PORT = 8899;
 const APP_PORT = 8898;
 const STATE = '.wrangler/e2e';
 
-/** Browser tests against the built app, the real Worker with an empty local database, and mocked Notion and TickTick. */
+/** Browser tests against the built app, the real Worker with an empty local database, and mocked external services. */
 export default defineConfig({
   testDir: 'test/e2e',
   // The app has one user and one automation, so all tests share its state and run in order.

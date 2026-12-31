@@ -33,6 +33,7 @@ Tests run inside the Workers runtime with a real local D1 and real Durable Objec
 migrations/                 D1 schema, append-only
 src/shared/                 Used by Worker and web app; no Worker or DOM APIs
   api.ts                    HTTP contract: endpoints, schemas, types
+  usage.ts                  Report on the used limits of an account, the same for every service
   schedule.ts, time.ts      Schedules and time-zone-safe calendar dates
   automations/<type>.ts     Configuration schema, pure rules and action contracts of one automation
 src/worker/
@@ -45,14 +46,15 @@ src/worker/
   automations/<type>/       One automation each; owns its rules, actions and tables
 src/web/
   automations/<type>/       Configuration page of one automation, listed in automations/registry.ts
+  usage/                    Usage page: verdict, limits and apps of any integration that offers `usage`
 test/                       Mirrors src/
   compat/                   Data written by earlier versions. Never edit a recorded .sql or .json file, only add new ones.
-  e2e/                      Browser tests and the mock Notion/TickTick server
+  e2e/                      Browser tests and the mock Notion/TickTick/Cloudflare server
 ```
 
-Dependencies point one way: `automations -> integrations -> platform -> shared`. The platform must never mention Notion,
-TickTick, tasks or reminders. Automations never import each other. `.oxlintrc.json` enforces this: if it refuses an import,
-move the code instead of changing the rule.
+Dependencies point one way: `automations -> integrations -> platform -> shared`. The platform must never mention a connected
+service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automations never import each other.
+`.oxlintrc.json` enforces this: if it refuses an import, move the code instead of changing the rule.
 
 ## Where to change what
 
@@ -64,7 +66,11 @@ move the code instead of changing the rule.
 | Creating a task, or finding one after an unclear answer | `transfers.ts` there |
 | Which Notion entries are read | `entries.ts` there |
 | Buttons and data of the reminder page | `actions.ts` there, `src/web/automations/notion-expiration-reminder/` |
-| Requests to Notion or TickTick | `src/worker/integrations/<service>/client.ts` |
+| Requests to Notion, TickTick or Cloudflare | `src/worker/integrations/<service>/client.ts` |
+| A free limit of Cloudflare, or where it is documented | `src/worker/integrations/cloudflare/limits.ts` |
+| What is read from Cloudflare, and in which order | `collect.ts` there; datasets in `analytics.ts`, lists in `resources.ts` |
+| How the numbers of the usage report are calculated | `metrics.ts` there, R2 in `r2.ts`, apps in `apps.ts` |
+| When a limit needs attention, or the page says "All good" | `src/shared/usage.ts`, `judgeUsage` in `src/web/usage/summary.ts` |
 | Duplicate prevention | `src/worker/platform/effects.ts` |
 | Schedules, retries, interrupted runs | `src/worker/platform/{runner,run-queue,follow-up}.ts` |
 | Sign-in and sessions | `src/worker/platform/{auth-guard,sessions,password}.ts`, `src/worker/api/protection.ts` |
@@ -86,7 +92,8 @@ move the code instead of changing the rule.
    `configVersion` + `migrateConfig`, and never drop fields the user filled in. See `docs/data-model.md`.
 7. **Secrets** exist only in Worker secrets and in `connections.credentials_enc`. Never log, return or store them. Never
    put upstream error text into messages: TickTick repeats the token in its 401 responses.
-8. **Notion is read-only.** The Notion client must not contain any method that writes.
+8. **Notion and Cloudflare are read-only.** Their clients must not contain any method that writes. Setup steps ask for
+   Cloudflare permissions of the level "Read" only.
 9. **$0 forever.** No paid Cloudflare feature, trial or third-party service.
 10. **The repository is public.** No real names, tokens, page ids or personal data in code, tests or docs.
 
@@ -114,6 +121,19 @@ move the code instead of changing the rule.
 - Nothing is ever synchronised back. Created tasks are never changed, and Notion is never written to.
 - The table, the preview and the run share one planner, `evaluateEntry`. Change rules there, nowhere else.
 
+## Business rules of the Cloudflare usage report
+
+- What could not be read is unknown (`used: null` with a `problem`), never 0. One failed part never fails the report.
+- `warnings` are only for a report that is incomplete or misleading, because any entry keeps the page from saying that all
+  is well.
+- Limits are those of the free plan and are kept by hand. When Cloudflare changes one, check all of `limits.ts` against
+  the linked pages and update its date, together with the table in `docs/free-tier.md`.
+- R2 is the only service that bills above its free amount. Unknown operations count as the expensive class A.
+- Never request the R2 bucket list, which may be billed. Of the settings of a Worker, read only its bindings: they also
+  contain the plain-text variables of other apps.
+- Cloudflare writes some ids with dashes in one answer and without them in another. Compare them through `readings.ts`.
+- Nothing is stored, cached or scheduled.
+
 ## Releasing a change
 
 1. `npm run check` and `npm run test:e2e` pass, and the docs match the code.
@@ -129,7 +149,7 @@ both test commands. A new `compatibility_date` in `wrangler.jsonc` is a change l
 
 ## Known risks
 
-- Notion and TickTick are only simulated in tests. What only real accounts can prove is listed in `docs/testing.md`.
+- Notion, TickTick and Cloudflare are only simulated in tests. What only real accounts can prove is listed in `docs/testing.md`.
 - TickTick cannot look up a deleted task. If the answer to a create request is lost and the user deletes that task within ten
   minutes, it is created once more.
 - A copied cookie of the current session survives a password change, see `SECURITY-REVIEW.md`.

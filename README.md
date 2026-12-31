@@ -6,8 +6,11 @@ The first automation is the **Notion Expiration Reminder**. It reads a Notion da
 expires it creates one TickTick task that shows up in Today: `Example subscription — Expires 10/01/2027`, with a link
 to the Notion page. It creates that task once per entry and expiration date, unless you reset the entry.
 
+It can also show how much of the free limits of a **Cloudflare account** is used, in total, per resource and per app.
+
 - **Automations**: status, schedule, last and next run, run now, retry, configuration
 - **History**: every run with its results and errors
+- **Usage**: free limits of the connected Cloudflare account
 - **Integrations**: several accounts per service, credentials encrypted and never shown again
 - **Settings**: time zone, history retention, password, sessions, export and import
 
@@ -24,8 +27,8 @@ npm run db:migrate:local
 npm run dev                        # http://localhost:5173
 ```
 
-To try it without real accounts, start `node test/e2e/mock-server.mjs`, uncomment the two mock URLs in `.dev.vars`, and
-use the tokens `notion-valid` and `ticktick-valid`.
+To try it without real accounts, start `node test/e2e/mock-server.mjs`, uncomment the three mock URLs in `.dev.vars`,
+and use the tokens `notion-valid`, `ticktick-valid` and `cloudflare-valid`.
 
 Use Chrome, Edge or Firefox for this: Safari does not keep the session cookie without HTTPS. The deployed app has HTTPS.
 
@@ -35,7 +38,7 @@ Use Chrome, Edge or Firefox for this: Safari does not keep the session cookie wi
 
 | Page | Content |
 | --- | --- |
-| [Setup](docs/setup.md) | First use, Notion and TickTick credentials, troubleshooting |
+| [Setup](docs/setup.md) | First use, credentials for Notion, TickTick and Cloudflare, troubleshooting |
 | [Deployment](docs/deployment.md) | Deploying, updating, rolling back, backups and recovery |
 | [Architecture](docs/architecture.md) | How it works, and why it was built this way |
 | [Data model](docs/data-model.md) | What is stored, who owns it, and how to change it safely |

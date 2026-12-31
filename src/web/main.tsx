@@ -13,6 +13,7 @@ import { IntegrationsPage } from './integrations/integrations-page';
 import { SettingsPage } from './settings/settings-page';
 import { CrashPage, NotFoundPage } from './shell/error-page';
 import { Root } from './shell/shell';
+import { Page } from './ui/page';
 import './styles.css';
 
 const router = createBrowserRouter([
@@ -29,6 +30,11 @@ const router = createBrowserRouter([
           { path: 'history/:runId', element: <RunPage /> },
           { path: 'integrations', element: <IntegrationsPage /> },
           { path: 'settings', element: <SettingsPage /> },
+          {
+            path: 'usage',
+            lazy: async () => ({ Component: (await import('./usage/usage-page')).UsagePage }),
+            hydrateFallbackElement: <Page title="Usage">{null}</Page>,
+          },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

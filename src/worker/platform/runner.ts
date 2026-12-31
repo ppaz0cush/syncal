@@ -9,6 +9,7 @@ import {
   scheduleStatement,
   type Automation,
 } from './automations';
+import { readUsage } from './connections';
 import { createContext } from './context';
 import type { RunItemInput, RunOutcome } from './definitions';
 import { AppError, logUnexpected, toSafeError } from './errors';
@@ -171,8 +172,8 @@ export class AutomationRunner extends DurableObject<Env> {
     });
   }
 
-  // --- Export and import --------------------------------------------------------------------------
-  // They concern all automations. They run in an instance of their own only because of its generous CPU limit.
+  // --- Export, import and usage -------------------------------------------------------------------
+  // They belong to no automation. They run in an instance of their own only because of its generous CPU limit.
 
   exportFile(): Promise<RpcResult<string>> {
     return toRpcResult('transfer.export', async () => JSON.stringify(await exportFile(this.env)));
@@ -182,6 +183,10 @@ export class AutomationRunner extends DurableObject<Env> {
     return toRpcResult('transfer.import', async () =>
       JSON.stringify(await importFile(this.env, parseJson(new TextDecoder().decode(body)))),
     );
+  }
+
+  readUsage(connectionId: string): Promise<RpcResult<string>> {
+    return toRpcResult('connections.usage', async () => JSON.stringify(await readUsage(this.env, connectionId)));
   }
 
   // --- Execution ----------------------------------------------------------------------------------

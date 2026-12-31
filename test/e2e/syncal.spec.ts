@@ -8,7 +8,7 @@ const MOCK = 'http://127.0.0.1:8899';
 const REMINDER = '/automations/notion-expiration-reminder';
 const PASSWORD = 'first-e2e-password';
 const NEW_PASSWORD = 'second-e2e-password';
-const TOKENS = ['notion-valid', 'ticktick-valid', 'notion-wrong'];
+const TOKENS = ['notion-valid', 'ticktick-valid', 'notion-wrong', 'cloudflare-valid', 'cloudflare-limited'];
 /** Entries of the mock server that expire within a week, and the one that gets a longer reminder below. */
 const DUE = [
   'Cloud storage plan',
@@ -328,6 +328,46 @@ test('a failed run is explained in the history and can be retried', async () => 
   expect(await transferred()).toContain('Long-term item 060');
 });
 
+test('the usage page shows what is close to a limit, what is unknown and which app used it', async () => {
+  await page.goto('/usage');
+  await page.getByRole('link', { name: 'Connect Cloudflare' }).click();
+  await dialog().getByLabel('Name').fill('Account');
+  await dialog().getByLabel('API token').fill('cloudflare-limited');
+  await dialog().getByRole('button', { name: 'Add connection' }).click();
+  await expect(page.getByText('D1 Read').first()).toBeVisible();
+
+  const main = page.getByRole('main');
+  await page.goto('/usage');
+  await expect(main.getByText(/1 limit needs attention, 2 could not be read/)).toBeVisible();
+  await expect(main.getByText('The token needs the permission "D1 Read"').first()).toBeVisible();
+
+  await page.goto('/integrations');
+  await button('Edit Account').click();
+  await dialog().getByLabel('API token').fill('cloudflare-valid');
+  await dialog().getByRole('button', { name: 'Save' }).click();
+  await expect(dialog()).toHaveCount(0);
+  await expect(page.getByText('Connected to Cloudflare.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Usage', exact: true }).first().click();
+  await expect(main.getByText('1 limit needs attention')).toBeVisible();
+  await expect(main.getByText('could not be read')).toHaveCount(0);
+  await expect(main.getByText('Almost used up').first()).toBeVisible();
+
+  await main.getByRole('button', { name: /Rows written/ }).first().click();
+  await expect(main.getByRole('row', { name: /orders 93,100/ })).toBeVisible();
+  await main.getByRole('combobox', { name: 'App' }).selectOption('shop-site');
+  await expect(main.getByText('shared with shop-api').first()).toBeVisible();
+  await expect(page).toHaveURL(/app=/);
+
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
+  const refreshed = page.waitForResponse((response) => response.url().endsWith('/usage'));
+  await button('Refresh').click();
+  const report = await (await refreshed).text();
+  expect(requests).toHaveLength(1);
+  for (const secret of [...TOKENS, 'plain text that must not be shown']) expect(report).not.toContain(secret);
+});
+
 test('an export contains no secret and can be imported again', async () => {
   await page.getByRole('link', { name: 'Settings' }).first().click();
   const downloading = page.waitForEvent('download');
@@ -385,7 +425,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test(`pages are accessible and fit on a ${device} in ${colorScheme} mode`, async () => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.setViewportSize(viewport);
-      for (const path of ['/', REMINDER, '/history', '/integrations', '/settings']) {
+      for (const path of ['/', REMINDER, '/history', '/integrations', '/settings', '/usage']) {
         await page.goto(path);
         await page.waitForLoadState('networkidle');
         const { violations } = await new AxeBuilder({ page }).analyze();

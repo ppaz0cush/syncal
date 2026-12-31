@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { History, LogOut, Plug, Settings, Zap, type LucideIcon } from 'lucide-react';
+import { Gauge, History, LogOut, Plug, Settings, Zap, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
@@ -17,6 +17,7 @@ const sections: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/history', label: 'History', icon: History },
   { to: '/integrations', label: 'Integrations', icon: Plug },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/usage', label: 'Usage', icon: Gauge },
 ];
 
 /** Root route. The login page replaces the content without changing the address, so signing in continues there. */
@@ -116,7 +117,8 @@ function Shell() {
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-30 border-t bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul className="grid grid-cols-4">
+        {/* Columns as wide as their labels need: five equal ones are too narrow on a 320 px screen. */}
+        <ul className="grid grid-cols-[repeat(5,auto)]">
           {sections.map(({ to, label, icon: Icon }) => (
             <li key={to}>
               <Link

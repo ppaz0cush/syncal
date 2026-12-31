@@ -10,7 +10,7 @@ flowchart LR
   Cron[Hourly cron] --> Worker
   Runner -->|alarm| Runner
   Runner --> D1
-  Runner --> Services[Notion, TickTick]
+  Runner --> Services[Notion, TickTick, Cloudflare]
 ```
 
 One Worker serves the web app and the API. D1 holds all data. Durable Objects hold none that matters: they run the
@@ -68,6 +68,17 @@ stateDiagram-v2
 - If the search cannot decide, nothing is repeated. The user decides in the app. This includes a search that finds nothing
   after the connection or its token was replaced, because the task could be in the previous account.
 
+## Reading the usage of an account
+
+An integration can report how much of its account's limits is used. The one for Cloudflare does.
+`GET /api/connections/:id/usage` reads everything anew, and nothing is stored, cached or scheduled. It runs in the Durable
+Object that also does exports, because parsing the answers can take more than the 10 ms of CPU that a request has.
+
+- `collect.ts` reads the lists and the analytics first, then the cron triggers, then what each Worker is bound to. When
+  the request budget is used up, the rest stays unknown.
+- `report.ts` turns this into the report without any request. All free limits are in `limits.ts`.
+- A part that could not be read is `used: null` with the reason. It is never shown as 0, and never fails the other parts.
+
 ## Data
 
 | Table | Content | Lifetime |
@@ -96,5 +107,6 @@ user saves. A configuration written by a newer version is never overwritten. How
 | Automation-specific code, no workflow language | Each automation has its own rules and page. A generic engine would cost more than it saves for one user. |
 | TickTick through its official Open API with a personal token | Documented, works with a free account, creates tasks in the Inbox |
 | Notion through its official API, read only | The client contains no method that writes |
+| Cloudflare usage read on request, without history | The dashboard of Cloudflare has the history. A schedule would use up the limits it reports. |
 | Own sign-in with a password | No third party, no domain needed. Cloudflare Access would be another product to configure. |
 | Raw SQL without an ORM | Few queries, and what runs is what is written |

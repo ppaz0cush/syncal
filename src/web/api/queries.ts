@@ -35,6 +35,7 @@ export const keys = {
   sessions: ['sessions'],
   integrations: ['integrations'],
   connections: ['connections'],
+  usage: ['usage'],
   automations: ['automations'],
   automation: (id: string) => ['automation', id],
   /** Data owned by the page of one automation. Refreshed after each of its runs. */
@@ -81,6 +82,16 @@ export const connectionsQuery = queryOptions({
   queryFn: async ({ signal }) => (await api.connections(signal)).connections,
 });
 
+/** One report costs the Worker many external requests, so it is read only when the user wants to see it. */
+export const usageQuery = (connectionId: string) =>
+  queryOptions({
+    queryKey: [...keys.usage, connectionId],
+    queryFn: ({ signal }) => api.usage(connectionId, signal),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
 export const runsQuery = (query: Omit<RunQuery, 'cursor'>) =>
   infiniteQueryOptions({
     queryKey: [...keys.runs, query],
@@ -103,7 +114,14 @@ export function storeAutomation(automation: AutomationDetail): void {
 
 /** Refreshes everything that depends on which connections exist and whether they work. */
 export function refreshConnections(): void {
-  for (const queryKey of [keys.connections, keys.automations, ['automation'], ['automation-data'], keys.lookups]) {
+  for (const queryKey of [
+    keys.connections,
+    keys.automations,
+    ['automation'],
+    ['automation-data'],
+    keys.lookups,
+    keys.usage,
+  ]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }
