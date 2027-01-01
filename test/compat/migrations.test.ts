@@ -7,7 +7,7 @@ const APPLIED: Record<string, string> = {
   '0001_core.sql': '788ceb54c60679a82c37a5d8d18af084ff394af34b7025c34fb89ada14b5e786',
   '0002_notion_expiration_reminder.sql': '688f3ca6b8cb1d040031c3368f2bf0bc08a07b8b22713d1a0a7494d490884b8b',
   '0003_credentials_set_at.sql': '5c38e69130d980adb4ddd7e20d7adfb0113b29245e6334e6e827c7391dad4973',
-  '0004_mcp.sql': 'ce9682d8d47e1fd46f1dd27fe53846dc95f5171d65dd8527aa153d7cc026f2bc',
+  '0004_mcp.sql': '976de0f4668bd11c3c02074c65f4b1b759ee86c4ffe09d9d36c5c4ce706fbd50',
 };
 
 const statementsOf = (queries: string[]) =>

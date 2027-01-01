@@ -29,18 +29,20 @@ CREATE TABLE oauth_codes (
   expires_at INTEGER NOT NULL
 );
 
--- One row per approval. Deleting it, together with its tokens, ends the access.
+-- One row per approval. Deleting it, together with its tokens, ends the access. redirect_host is where the answer went.
 CREATE TABLE oauth_grants (
   id TEXT PRIMARY KEY,
   client_id TEXT NOT NULL,
   server_id TEXT NOT NULL,
   scope TEXT NOT NULL,
+  redirect_host TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   last_used_at INTEGER
 );
 CREATE INDEX idx_oauth_grants_client ON oauth_grants(client_id);
 
--- kind: access | refresh. rotated_at is set when a refresh token was exchanged for a new one.
+-- kind: access | refresh. rotated_at is set when a refresh token was exchanged for a new one. Such a row stays as long as
+-- its grant, because using the token again means that somebody has copied it.
 CREATE TABLE oauth_tokens (
   token_hash TEXT PRIMARY KEY,
   grant_id TEXT NOT NULL,
@@ -49,8 +51,8 @@ CREATE TABLE oauth_tokens (
   rotated_at INTEGER,
   created_at INTEGER NOT NULL
 );
-CREATE INDEX idx_oauth_tokens_grant ON oauth_tokens(grant_id);
-CREATE INDEX idx_oauth_tokens_expires ON oauth_tokens(expires_at);
+CREATE INDEX idx_oauth_tokens_grant ON oauth_tokens(grant_id, expires_at);
+CREATE INDEX idx_oauth_tokens_expires ON oauth_tokens(kind, expires_at);
 
 -- The only Lark account. status: disconnected | app_only | connected | reauth_required.
 -- *_enc are envelopes of platform/vault.ts. tokens_enc holds the access token and the refresh token, which Lark accepts

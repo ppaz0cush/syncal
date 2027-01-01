@@ -65,6 +65,12 @@ async function getSheets(ctx: LarkToolContext, token: string): Promise<SheetInfo
   });
 }
 
+/** The first column of a range such as "$D1:E1", counted from 1. */
+function columnIndex(a1: string): number {
+  const letters = /^\$?([A-Z]{1,3})(?![A-Z])/i.exec(a1)?.[1]?.toUpperCase() ?? 'A';
+  return [...letters].reduce((index, letter) => index * 26 + letter.charCodeAt(0) - 64, 0);
+}
+
 const ROWS_PER_READ = 1000;
 const MAX_ROWS_TO_SEARCH = 20_000;
 
@@ -346,7 +352,10 @@ export const sheetTools: LarkTool[] = [
           if (!(error instanceof LarkError) || !error.lacksPermission) throw error;
           const next = (await findLastRow(ctx, resolved.token, sheetId!)) + 1;
           const width = Math.max(1, ...rows.map((row) => row.length));
-          range = `${sheetId}!A${next}:${columnName(width)}${next + rows.length - 1}`;
+          // Like Lark itself: below everything, but in the columns of the range that was asked for.
+          const first = columnIndex(a1);
+          const last = columnName(first + width - 1);
+          range = `${sheetId}!${columnName(first)}${next}:${last}${next + rows.length - 1}`;
           return append('PUT', 'values', range);
         });
         return ok(

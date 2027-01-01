@@ -1,7 +1,7 @@
 /** Codes, approvals and tokens of the apps. Only hashes are stored. */
 import type { Env } from '../../env';
 import type { McpCall } from '../definitions';
-import type { OAuthClient } from './clients';
+import { hostOf, type OAuthClient } from './clients';
 import { OAuthError } from './errors';
 import { findServer } from './resources';
 import { pkceChallenge, randomSecret, sameText, sha256 } from './secrets';
@@ -107,25 +107,37 @@ export async function exchangeCode(
   const verifier = form.get('code_verifier');
   if (!code || !verifier) throw new OAuthError('invalid_request', 'code and code_verifier are required');
   if (!/^[\w.~-]{43,128}$/.test(verifier)) throw invalidGrant('code_verifier is not valid');
-  // Deleting it is what makes a code work only once, also for two requests at the same time.
-  const row = await env.DB.prepare('DELETE FROM oauth_codes WHERE code_hash = ?1 RETURNING *')
-    .bind(sha256(code))
-    .first<CodeRow>();
+  const hash = sha256(code);
+  const row = await env.DB.prepare('SELECT * FROM oauth_codes WHERE code_hash = ?1').bind(hash).first<CodeRow>();
   const now = Date.now();
   if (!row || row.expires_at <= now) throw invalidGrant('The code is not valid any more');
-  if (row.client_id !== client.id) throw invalidGrant('The code belongs to another app');
-  const redirectUri = form.get('redirect_uri');
-  if (redirectUri !== null && redirectUri !== row.redirect_uri) throw invalidGrant('redirect_uri has changed');
-  if (!sameText(pkceChallenge(verifier), row.code_challenge)) throw invalidGrant('code_verifier does not match');
-  requireSameServer(origin, form.get('resource'), row.server_id);
+  try {
+    checkCode(row, client, origin, form);
+  } catch (error) {
+    await env.DB.prepare('DELETE FROM oauth_codes WHERE code_hash = ?1').bind(hash).run();
+    throw error;
+  }
 
+  // One transaction, so a code works once, and not at all when the user has withdrawn the approval in the meantime.
   const grant = { id: crypto.randomUUID(), scope: row.scope, createdAt: now };
   return issueTokens(env, grant, [
     env.DB.prepare(
-      'INSERT INTO oauth_grants (id, client_id, server_id, scope, created_at) VALUES (?1, ?2, ?3, ?4, ?5)',
-    ).bind(grant.id, client.id, row.server_id, row.scope, now),
+      `INSERT INTO oauth_grants (id, client_id, server_id, scope, redirect_host, created_at)
+       SELECT ?1, client_id, server_id, scope, ?2, ?3 FROM oauth_codes WHERE code_hash = ?4`,
+    ).bind(grant.id, hostOf(row.redirect_uri), now, hash),
+    env.DB.prepare('DELETE FROM oauth_codes WHERE code_hash = ?1').bind(hash),
     env.DB.prepare('UPDATE oauth_clients SET authorized_at = ?2 WHERE id = ?1').bind(client.id, now),
   ]);
+}
+
+function checkCode(row: CodeRow, client: OAuthClient, origin: string, form: URLSearchParams): void {
+  if (row.client_id !== client.id) throw invalidGrant('The code belongs to another app');
+  const redirectUri = form.get('redirect_uri');
+  if (redirectUri !== null && redirectUri !== row.redirect_uri) throw invalidGrant('redirect_uri has changed');
+  if (!sameText(pkceChallenge(form.get('code_verifier')!), row.code_challenge)) {
+    throw invalidGrant('code_verifier does not match');
+  }
+  requireSameServer(origin, form.get('resource'), row.server_id);
 }
 
 /** The origin alone could mean any server, so it does not contradict the one that was approved. */
@@ -139,6 +151,7 @@ function requireSameServer(origin: string, resource: string | null, serverId: st
 interface RefreshRow {
   grant_id: string;
   expires_at: number;
+  rotated_at: number | null;
   client_id: string;
   server_id: string;
   scope: string;
@@ -155,14 +168,17 @@ export async function refreshTokens(
   if (!token) throw new OAuthError('invalid_request', 'refresh_token is required');
   const hash = sha256(token);
   const row = await env.DB.prepare(
-    `SELECT t.grant_id, t.expires_at, g.client_id, g.server_id, g.scope, g.created_at
+    `SELECT t.grant_id, t.expires_at, t.rotated_at, g.client_id, g.server_id, g.scope, g.created_at
      FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?1 AND t.kind = 'refresh'`,
   )
     .bind(hash)
     .first<RefreshRow>();
   const now = Date.now();
-  if (!row || row.expires_at <= now) throw invalidGrant('The access has ended');
+  if (!row) throw invalidGrant('The access has ended');
   if (row.client_id !== client.id) throw invalidGrant('The token belongs to another app');
+  // Before the expiry: also a copy of an old token means that the access is not safe any more.
+  if (row.rotated_at !== null) await refuseReuse(env, row.grant_id, now - row.rotated_at);
+  if (row.expires_at <= now) throw invalidGrant('The access has ended');
   requireSameServer(origin, form.get('resource'), row.server_id);
 
   const used = await env.DB.prepare(
@@ -171,11 +187,14 @@ export async function refreshTokens(
     .bind(hash, now)
     .first<{ rotated_at: number }>();
   if (!used) throw invalidGrant('The access has ended');
-  if (now - used.rotated_at > REUSE_GRACE) {
-    await deleteGrants(env, 'id = ?1', row.grant_id);
-    throw invalidGrant('The token was used before, so the access has been ended');
-  }
+  await refuseReuse(env, row.grant_id, now - used.rotated_at);
   return issueTokens(env, { id: row.grant_id, scope: row.scope, createdAt: row.created_at });
+}
+
+async function refuseReuse(env: Env, grantId: string, age: number): Promise<void> {
+  if (age <= REUSE_GRACE) return;
+  await deleteGrants(env, 'id = ?1', grantId);
+  throw invalidGrant('The token was used before, so the access has been ended');
 }
 
 export interface AppAccess {
@@ -208,14 +227,16 @@ export async function verifyAccessToken(
 
 // --- Ending access ----------------------------------------------------------------------------------
 
-async function deleteGrants(env: Env, condition: string, value: string): Promise<boolean> {
-  const [, grants] = await env.DB.batch([
-    env.DB.prepare(`DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE ${condition})`).bind(
-      value,
-    ),
-    env.DB.prepare(`DELETE FROM oauth_grants WHERE ${condition}`).bind(value),
-  ]);
-  return grants!.meta.changes > 0;
+/** `condition` is SQL about oauth_grants without user input. */
+const deletionOf = (env: Env, condition: string, value: string): D1PreparedStatement[] => [
+  env.DB.prepare(`DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE ${condition})`).bind(
+    value,
+  ),
+  env.DB.prepare(`DELETE FROM oauth_grants WHERE ${condition}`).bind(value),
+];
+
+async function deleteGrants(env: Env, condition: string, value: string): Promise<void> {
+  await env.DB.batch(deletionOf(env, condition, value));
 }
 
 /** For an app that signs itself out (RFC 7009). Says nothing about tokens that it does not own. */
@@ -231,11 +252,11 @@ export async function revokeToken(env: Env, client: OAuthClient, token: string |
 
 /** The app stays known, because many apps remember their id and could not connect again without it. */
 export async function disconnectApp(env: Env, clientId: string): Promise<boolean> {
-  const [, known] = await Promise.all([
-    env.DB.prepare('DELETE FROM oauth_codes WHERE client_id = ?1').bind(clientId).run(),
-    deleteGrants(env, 'client_id = ?1', clientId),
+  const results = await env.DB.batch([
+    env.DB.prepare('DELETE FROM oauth_codes WHERE client_id = ?1').bind(clientId),
+    ...deletionOf(env, 'client_id = ?1', clientId),
   ]);
-  return known;
+  return results.at(-1)!.meta.changes > 0;
 }
 
 /** Ends the access of every app. `condition` is SQL without user input. */
@@ -244,19 +265,19 @@ export const disconnectAllApps = (db: D1Database, condition = '1', ...values: st
     db.prepare(`DELETE FROM ${table} WHERE ${condition}`).bind(...values),
   );
 
+/** An approval is over when none of its tokens is valid. A new one gets a moment to receive its tokens. */
+const OVER = `created_at < ?1 - 60000
+  AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = oauth_grants.id AND t.expires_at > ?1)`;
+
 /** Hourly. An app that was allowed once is kept for more than the lifetime of an approval. */
 export async function deleteExpiredAccess(db: D1Database): Promise<void> {
   const now = Date.now();
   await db.batch([
     db.prepare('DELETE FROM oauth_codes WHERE expires_at <= ?1').bind(now),
-    // A used refresh token is kept for a day, to notice a copy of it.
-    db.prepare('DELETE FROM oauth_tokens WHERE expires_at <= ?1 OR rotated_at <= ?2').bind(now, now - DAY),
-    db
-      .prepare(
-        `DELETE FROM oauth_grants WHERE created_at < ?1
-         AND NOT EXISTS (SELECT 1 FROM oauth_tokens WHERE grant_id = oauth_grants.id)`,
-      )
-      .bind(now - DAY),
+    db.prepare(`DELETE FROM oauth_tokens WHERE kind = 'access' AND expires_at <= ?1`).bind(now),
+    // Refresh tokens stay until the approval is over, also used and expired ones. See refuseReuse().
+    db.prepare(`DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE ${OVER})`).bind(now),
+    db.prepare(`DELETE FROM oauth_grants WHERE ${OVER}`).bind(now),
     db
       .prepare(
         `DELETE FROM oauth_clients WHERE COALESCE(authorized_at + ?2, created_at) < ?1

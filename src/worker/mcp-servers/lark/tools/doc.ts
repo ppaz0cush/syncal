@@ -1,5 +1,5 @@
 import type { LarkTool } from './shared';
-import { compact, ok, seg, ToolInputError } from './shared';
+import { afterDone, compact, ok, seg, ToolInputError } from './shared';
 import { docUrl, parseDocRef, resolveWikiNode } from './refs';
 
 function escapeTitle(title: string): string {
@@ -71,10 +71,13 @@ export const docTools: LarkTool[] = [
       let taskId = initialTaskId;
       if (taskId) {
         for (let i = 0; i < 6; i++) {
-          const polled = await ctx.lark.request<any>({
-            method: 'GET',
-            path: `/open-apis/docs_ai/v1/async_tasks/${seg(taskId!)}`,
-          });
+          const polled = await afterDone(
+            `Lark is already creating the document (task ${taskId}).`,
+            ctx.lark.request<any>({
+              method: 'GET',
+              path: `/open-apis/docs_ai/v1/async_tasks/${seg(taskId!)}`,
+            }),
+          );
           data = polled.data ?? {};
           const status = (firstString(data, ['status', 'task_status']) ?? '').toLowerCase();
           const done =

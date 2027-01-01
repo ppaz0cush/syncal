@@ -3,7 +3,12 @@ import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LarkState } from '../../src/shared/mcp/lark';
 import worker from '../../src/worker/index';
-import { getUserAccessToken, loadAccount, reencryptAccount } from '../../src/worker/integrations/lark/account';
+import {
+  getBotAccessToken,
+  getUserAccessToken,
+  loadAccount,
+  reencryptAccount,
+} from '../../src/worker/integrations/lark/account';
 import { larkServer } from '../../src/worker/mcp-servers/lark';
 import { registerMcpServer } from '../../src/worker/platform/registry';
 import { advance, DAY, HOUR, resetApp, signedIn } from '../helpers/app';
@@ -130,6 +135,18 @@ describe('connecting', () => {
     expect(scope.split(' ')).toEqual(expect.arrayContaining(['im:message.send_as_user', 'im:chat:readonly']));
     expect(await accessToken()).toBe('ACCESS_1');
   });
+
+  it('takes the permission to send messages back when the user wants that', async () => {
+    lark.on(TOKEN, () =>
+      Response.json({ ...lark.tokens(), scope: 'offline_access im:chat:read im:message.send_as_user' }),
+    );
+    await connect();
+    expect((await act('state')).account.canSendAsUser).toBe(true);
+    await act('connect', { reauthorize: true, sendAsUser: false });
+    const { scope } = lark.calls.findLast(({ path }) => path === '/oauth/v1/device_authorization')!.body;
+    expect(scope).toContain('im:chat:read');
+    expect(scope).not.toContain('send_as_user');
+  });
 });
 
 describe('the access token', () => {
@@ -190,6 +207,7 @@ describe('the access token', () => {
       ENCRYPTION_KEY_PREVIOUS: env.ENCRYPTION_KEY,
       ENCRYPTION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))),
     };
+    await getBotAccessToken(env);
     advance(3 * HOUR);
     // The renewal stores a new refresh token after the old one was read, and before it is written back.
     const DB = new Proxy(env.DB, {
@@ -210,6 +228,7 @@ describe('the access token', () => {
     expect(lark.refreshToken).toBe('REFRESH_2');
     await reencryptAccount(rotated);
     const { ENCRYPTION_KEY_PREVIOUS: _, ...finished } = rotated;
+    expect((await getBotAccessToken(finished as typeof env)).token).toBe('BOT_1');
     advance(3 * HOUR);
     expect((await getUserAccessToken(finished as typeof env, background)).token).toBe('ACCESS_3');
   });
@@ -296,6 +315,15 @@ describe('a call of an app', () => {
     expect(isError).toBe(true);
     expect(text).toContain('The event evt_1 was created.');
     expect(text).toContain('Do not repeat the finished part.');
+  });
+
+  it('that fails at its first step does not claim that something is done', async () => {
+    await connect();
+    lark.on(`${EVENTS}/evt_1/attendees`, () => Promise.reject(new TypeError('offline')));
+    const args = { event_id: 'evt_1', calendar_id: 'c_1', add_open_ids: ['ou_2'] };
+    const { text } = await callTool('lark_calendar_update_event', args);
+    expect(text).toContain('not known whether Lark applied');
+    expect(text).not.toMatch(/Nothing was changed|finished part/);
   });
 
   it('cannot leave the Lark API', async () => {

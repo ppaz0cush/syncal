@@ -163,6 +163,15 @@ describe('lark_sheet tools', () => {
       expect(lark.calls.at(-1)!.body).toEqual({ valueRange: { range: 's1!A121:B122', values: args.values } });
     });
 
+    it('keeps to the columns of the range that was asked for', async () => {
+      const lark = refused(larkError(99991679, 'Unauthorized'))
+        .on('GET', '/open-apis/sheets/v3/spreadsheets/sht_1/sheets/query', sheet(10))
+        .on('GET', /values\/s1!A1%3AB10$/, () => ({ valueRange: { values: [['x', 1]] } }))
+        .on('PUT', '/open-apis/sheets/v2/spreadsheets/sht_1/values', () => ({}));
+      await write.handler({ ...args, range: 's1!$Z1:AA1' }, lark.ctx());
+      expect(lark.calls.at(-1)!.body).toMatchObject({ valueRange: { range: 's1!Z2:AA3' } });
+    });
+
     it('writes nothing when the end cannot be found', async () => {
       const lark = refused(larkError(99991679, 'Unauthorized')).on(
         'GET',

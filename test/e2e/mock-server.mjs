@@ -16,7 +16,7 @@
  *   GET  /__state                  { today, entries, tasks, requests, notionWriteAttempts }
  *   POST /__behavior               { "count": 2, "status": 500 }  The next 2 task creations fail without creating.
  *                                  { "count": 1, "drop": true }   The next one creates, but the connection drops.
- *   POST /__lark/confirm           The user confirms whatever Lark is asking for, now and later.
+ *   POST /__lark/confirm           The user confirms whatever Lark asks for from now on, or declines with { "decline": true }.
  *   POST /__notion/entries/:id     { name?, expires?, status? }   expires: 'YYYY-MM-DD', { start, end } or null.
  */
 import { createHash } from 'node:crypto';
@@ -63,6 +63,7 @@ function reset() {
     notionWriteAttempts: 0,
     behavior: { count: 0 },
     larkConfirmed: false,
+    larkDeclined: false,
     larkTokens: 0,
   };
 }
@@ -118,6 +119,7 @@ function lark({ body }, path) {
     case '/oauth/v1/device_authorization':
       return ok({ device_code: 'device-2', verification_uri_complete: 'https://accounts.example/confirm', interval: 1 });
     case '/oauth/v3/token':
+      if (body.grant_type !== 'refresh_token' && state.larkDeclined) return ok({ error: 'access_denied' });
       if (body.grant_type !== 'refresh_token' && !state.larkConfirmed) return ok({ error: 'authorization_pending' });
       state.larkTokens++;
       return ok({
@@ -144,6 +146,7 @@ function control({ method, url, body }) {
   }
   if (route === 'POST /__lark/confirm') {
     state.larkConfirmed = true;
+    state.larkDeclined = body.decline === true;
     return ok({});
   }
   if (route === 'GET /__state') {

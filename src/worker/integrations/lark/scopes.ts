@@ -52,13 +52,12 @@ export function buildScopeRequest(
   recommended: string[],
   opts: { includeOptIn?: boolean; previous?: string | null; extra?: string[] } = {},
 ): string {
-  const set = new Set<string>();
-  for (const s of recommended) {
-    if (!opts.includeOptIn && (OPT_IN_SCOPES as readonly string[]).includes(s)) continue;
-    set.add(s);
+  const set = new Set([...recommended, ...(opts.previous ?? '').split(/\s+/)].filter(isValidScope));
+  // The user can take this permission back, so it does not matter whether it was granted before.
+  for (const s of OPT_IN_SCOPES) {
+    if (opts.includeOptIn) set.add(s);
+    else set.delete(s);
   }
-  if (opts.includeOptIn) for (const s of OPT_IN_SCOPES) set.add(s);
-  for (const s of (opts.previous ?? '').split(/\s+/)) if (s && isValidScope(s)) set.add(s);
   for (const s of opts.extra ?? []) if (isValidScope(s)) set.add(s);
   set.add('offline_access');
   return [...set].sort().join(' ');

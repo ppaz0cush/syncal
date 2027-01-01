@@ -367,7 +367,8 @@ export interface ConnectedApp {
   id: string;
   /** Chosen by the app itself. */
   name: string | null;
-  host: string | null;
+  /** Host of a website, or the scheme of a desktop app such as "cursor:". */
+  host: string;
   access: { serverId: string; name: string; write: boolean }[];
   connectedAt: number;
   lastUsedAt: number | null;
@@ -397,7 +398,7 @@ interface AskingApp {
   name: string | null;
   /** Proven origin of the app. null: the app only says who it is. */
   verifiedHost: string | null;
-  /** Where the answer goes. */
+  /** Where the answer goes: host of a website, or the scheme of a desktop app such as "cursor:". */
   redirectHost: string;
 }
 

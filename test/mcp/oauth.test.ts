@@ -1,5 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getClient } from '../../src/worker/platform/oauth/clients';
+import { deleteExpiredAccess, disconnectAllApps, exchangeCode } from '../../src/worker/platform/oauth/tokens';
 import { advance, DAY, HOUR, MINUTE, ORIGIN, request, resetApp, signedIn } from '../helpers/app';
 import {
   appRequest,
@@ -14,6 +16,7 @@ import {
   REDIRECT,
   refresh,
   register,
+  VERIFIER,
 } from '../helpers/mcp';
 
 let user: Awaited<ReturnType<typeof signedIn>>;
@@ -81,6 +84,10 @@ describe('registration', () => {
     'data:text/html,x',
     'https://example.com/callback#part',
     'https://user:secret@example.com/callback',
+    // A website can become the handler of these, or they open another browser.
+    'web+claude://localhost:8080/callback',
+    'matrix:callback',
+    'microsoft-edge:https://evil.example/callback',
   ])('refuses the address %s', async (uri) => {
     const { status, body } = await postJson('/oauth/register', { redirect_uris: [uri] });
     expect([status, body.error]).toEqual([400, 'invalid_redirect_uri']);
@@ -127,6 +134,13 @@ describe('the approval page', () => {
       server: { id: 'mail', name: 'Server mail', description: 'A fake server.' },
       write: false,
     });
+  });
+
+  it('shows the scheme of a desktop app, not the host that it can invent', async () => {
+    const uri = 'claude://localhost:8080/callback';
+    const { client_id: id } = await register({ redirect_uris: [uri] });
+    const { body } = await preview(authorizationOf(id!, { redirect_uri: uri, scope: 'notes.read' }));
+    expect(body.app.redirectHost).toBe('claude:');
   });
 
   it('needs a session and a request of the web app itself', async () => {
@@ -275,6 +289,19 @@ describe('tokens', () => {
     expect((await refresh(app.clientId, renewed.refresh_token)).status).toBe(400);
   });
 
+  it('end for everybody also when the copy is noticed weeks later', async () => {
+    const second = await connectApp(user, 'notes');
+    let copy = (await refresh(second.clientId, second.refresh)).body;
+    for (let week = 0; week < 14; week++) {
+      advance(7 * DAY);
+      copy = (await refresh(second.clientId, copy.refresh_token)).body;
+      await deleteExpiredAccess(env.DB);
+    }
+    expect(await ping('notes', copy.access_token)).toBe(200);
+    expect((await refresh(second.clientId, second.refresh)).body.error).toBe('invalid_grant');
+    expect(await ping('notes', copy.access_token)).toBe(401);
+  });
+
   it('can be renewed for a year, then the user has to approve again', async () => {
     const app = await connectApp(user, 'notes');
     let token = app.refresh;
@@ -344,6 +371,24 @@ describe('ending access', () => {
     expect(await ping('notes', app.access)).toBe(401);
     expect((await refresh(app.clientId, app.refresh)).status).toBe(400);
     expect((await exchange(app.clientId, code)).status).toBe(400);
+  });
+
+  it('also stops an exchange that has already begun', async () => {
+    const { client_id: id } = await register();
+    const url = await approve(user, authorizationOf(id!, { scope: 'notes.read' }));
+    const form = new URLSearchParams({ code: url.searchParams.get('code')!, code_verifier: VERIFIER });
+    const client = await getClient(env, id!);
+    const DB = new Proxy(env.DB, {
+      get: (db, key) => {
+        if (key !== 'batch') return Reflect.get(db, key).bind(db);
+        return async (statements: D1PreparedStatement[]) => {
+          await db.batch(disconnectAllApps(db));
+          return db.batch(statements);
+        };
+      },
+    });
+    await expect(exchangeCode({ ...env, DB }, client, ORIGIN, form)).rejects.toMatchObject({ error: 'invalid_grant' });
+    expect([await count('oauth_grants'), await count('oauth_tokens')]).toEqual([0, 0]);
   });
 
   it('works for the app itself, but not for another one', async () => {

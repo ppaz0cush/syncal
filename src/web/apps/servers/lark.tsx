@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, CircleDashed } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   larkScopeSchema,
@@ -31,10 +31,11 @@ const looks: Record<LarkAccountStatus, StatusLook> = {
 
 async function loadState(signal: AbortSignal): Promise<LarkState> {
   const state = await api.mcpAction<LarkState>('lark', 'state', {}, signal);
-  // The reason is told only once, but has to stay visible until the user tries again.
-  const earlier = queryClient.getQueryData<LarkState>(queryKey)?.failure ?? null;
-  const finished = state.confirmation !== null || state.account.status === 'connected';
-  return { ...state, failure: state.failure ?? (finished ? null : earlier) };
+  // The reason is told only once, but has to stay visible until the user tries again or has confirmed after all. An
+  // account that is asked for more permissions stays connected all the time.
+  const earlier = queryClient.getQueryData<LarkState>(queryKey);
+  const settled = state.confirmation !== null || state.account.consentExpiresAt !== earlier?.account.consentExpiresAt;
+  return { ...state, failure: state.failure ?? (settled ? null : (earlier?.failure ?? null)) };
 }
 
 /** Permissions that a tool reported as missing. The link in its error message leads here. */
@@ -59,15 +60,20 @@ export function LarkAccountSection() {
   const store = (state: LarkState) => queryClient.setQueryData(queryKey, state);
   const connect = useMutation({
     mutationFn: (input: ConnectLarkInput) => api.mcpAction<LarkState>('lark', 'connect', input),
-    onSuccess: (state) => {
-      store(state);
-      clearMissing();
-    },
+    onSuccess: store,
   });
   const cancel = useMutation({
     mutationFn: () => api.mcpAction<LarkState>('lark', 'cancel', {}),
     onSuccess: store,
     onError: (error) => toast.failure('Cancelling', error),
+  });
+
+  // The missing permissions are asked for until the user has confirmed them, also after a failed attempt.
+  const confirmedUntil = query.data?.account.consentExpiresAt;
+  const before = useRef(confirmedUntil);
+  useEffect(() => {
+    if (before.current !== undefined && confirmedUntil && confirmedUntil !== before.current) clearMissing();
+    before.current = confirmedUntil;
   });
 
   if (!query.data) {
@@ -253,8 +259,8 @@ function DisconnectDialog({ onDone, onClose }: { onDone: (state: LarkState) => v
       }
     >
       <p>
-        The stored access is deleted, and the tools stop working until you connect Lark again. Connecting again creates a new
-        Lark app.
+        The stored access is deleted, and the tools stop working until you connect Lark again. Connecting again creates
+        a new Lark app.
       </p>
       {disconnect.isError && <ErrorNotice error={disconnect.error} className="mt-3" />}
     </Dialog>

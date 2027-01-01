@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   authorizationRequestSchema,
@@ -65,10 +65,49 @@ export function AuthorizePage() {
   );
 }
 
-const linkButton = 'mt-3 inline-flex h-8 items-center rounded-md border bg-raised px-3 font-medium hover:bg-hover touch:h-10';
+const linkButton =
+  'mt-3 inline-flex h-8 items-center rounded-md border bg-raised px-3 font-medium hover:bg-hover touch:h-10';
 
 const isOwnComputer = (host: string) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
-const placeOf = (host: string) => (isOwnComputer(host) ? 'the app on this computer' : host.replace(/:$/, ''));
+/** A scheme such as "cursor:" instead of a host. The program that opens such links gets the answer. */
+const isScheme = (host: string) => host.endsWith(':');
+const placeOf = (host: string) => (isOwnComputer(host) || isScheme(host) ? 'the app on this computer' : host);
+
+function describeDestination(host: string): string {
+  if (isScheme(host)) return `The program on this computer that opens ${host} links`;
+  return isOwnComputer(host) ? `This computer (${host})` : host;
+}
+
+const SETTLE_MS = 1000;
+
+/**
+ * False until the page has been in front for a moment. Another site could otherwise put it under the mouse between the two
+ * clicks of a double click.
+ */
+function useSettled(): boolean {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    let timer: number | undefined;
+    const restart = () => {
+      window.clearTimeout(timer);
+      setSettled(false);
+      if (document.visibilityState === 'visible' && document.hasFocus()) {
+        timer = window.setTimeout(() => setSettled(true), SETTLE_MS);
+      }
+    };
+    restart();
+    window.addEventListener('focus', restart);
+    window.addEventListener('blur', restart);
+    document.addEventListener('visibilitychange', restart);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', restart);
+      window.removeEventListener('blur', restart);
+      document.removeEventListener('visibilitychange', restart);
+    };
+  }, []);
+  return settled;
+}
 
 function Problem({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -85,13 +124,15 @@ function Question({
   server,
   write,
 }: { request: AuthorizationRequest } & Extract<AuthorizationPreview, { kind: 'question' }>) {
-  const [allowWrite, setAllowWrite] = useState(write);
+  const [allowWrite, setAllowWrite] = useState(false);
+  const settled = useSettled();
   const decide = useMutation({
     mutationFn: (allow: boolean) => api.decideAuthorization({ request, allow, allowWrite }),
     onSuccess: ({ redirectTo }) => window.location.assign(redirectTo),
   });
   const name = app.name ?? app.verifiedHost ?? 'An unnamed app';
-  if (decide.data) return <Finished answer={decide.data} allowed={decide.variables} place={placeOf(app.redirectHost)} />;
+  if (decide.data)
+    return <Finished answer={decide.data} allowed={decide.variables} place={placeOf(app.redirectHost)} />;
 
   return (
     <>
@@ -103,7 +144,7 @@ function Question({
         <dt className="text-muted">App</dt>
         <dd>{app.verifiedHost ?? `${name} (not verified)`}</dd>
         <dt className="text-muted">Answer goes to</dt>
-        <dd>{isOwnComputer(app.redirectHost) ? `This computer (${app.redirectHost})` : app.redirectHost}</dd>
+        <dd>{describeDestination(app.redirectHost)}</dd>
       </dl>
       {write ? (
         <div className="mt-4">
@@ -122,7 +163,12 @@ function Question({
       </Notice>
       {decide.isError && <ErrorNotice error={decide.error} className="mt-4" />}
       <div className="mt-5 flex gap-2">
-        <Button variant="primary" busy={decide.isPending && decide.variables} onClick={() => decide.mutate(true)}>
+        <Button
+          variant="primary"
+          disabled={!settled}
+          busy={decide.isPending && decide.variables}
+          onClick={() => decide.mutate(true)}
+        >
           Allow
         </Button>
         <Button busy={decide.isPending && !decide.variables} onClick={() => decide.mutate(false)}>

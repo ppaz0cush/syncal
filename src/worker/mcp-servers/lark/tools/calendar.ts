@@ -389,7 +389,8 @@ export const calendarTools: LarkTool[] = [
       if (args.description !== undefined) body.description = text(args, 'description');
       if (args.location !== undefined) body.location = { name: text(args, 'location') };
       let event: Record<string, unknown> | undefined;
-      let done = 'Nothing was changed yet.';
+      let done = '';
+      const step = <T>(next: Promise<T>) => (done ? afterDone(done, next) : next);
       if (Object.keys(body).length) {
         body.need_notification = args.notify !== false;
         const res = await ctx.lark.request<{ event?: Record<string, unknown> }>({
@@ -409,8 +410,7 @@ export const calendarTools: LarkTool[] = [
           if (attendeeId.startsWith('oc_')) return { type: 'chat', chat_id: attendeeId };
           return { type: 'user', user_id: attendeeId };
         });
-        await afterDone(
-          done,
+        await step(
           ctx.lark.request({
             method: 'POST',
             path: `/open-apis/calendar/v4/calendars/${seg(id)}/events/${seg(eventId)}/attendees/batch_delete`,
@@ -429,8 +429,7 @@ export const calendarTools: LarkTool[] = [
       for (const chatId of (args.add_chat_ids as string[] | undefined) ?? [])
         attendees.push({ type: 'chat', chat_id: chatId });
       if (attendees.length) {
-        await afterDone(
-          done,
+        await step(
           ctx.lark.request({
             method: 'POST',
             path: `/open-apis/calendar/v4/calendars/${seg(id)}/events/${seg(eventId)}/attendees`,

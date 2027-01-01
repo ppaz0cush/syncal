@@ -46,23 +46,12 @@ const toClient = (row: ClientRow): OAuthClient => ({
 // --- Addresses --------------------------------------------------------------------------------------
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
-/** Everything that a browser handles itself. Apps have schemes of their own, such as "cursor". */
-const REFUSED_SCHEMES = new Set([
-  'about',
-  'blob',
-  'chrome',
-  'chrome-extension',
-  'data',
-  'file',
-  'filesystem',
-  'ftp',
-  'javascript',
-  'moz-extension',
-  'vbscript',
-  'view-source',
-  'ws',
-  'wss',
-]);
+/**
+ * Everything that a browser handles itself, passes on to another browser, or lets a website handle. What is left are the
+ * schemes of desktop apps, such as "cursor".
+ */
+const REFUSED_SCHEMES =
+  /^(about|blob|chrome|data|file|filesystem|ftps?|javascript|vbscript|view-source|wss?|.+-extension|web\+.*|ext\+.*|bitcoin|geo|im|ircs?|ircs6|magnet|mailto|matrix|mms|news|nntp|openpgp4fpr|sftp|sip|sms|smsto|ssh|tel|urn|webcal|wtai|xmpp|microsoft-edge.*|googlechromes?|firefox.*|brave|opera.*|x-safari-.*|intent|android-app|ms-.*|search-ms|shell)$/;
 
 /** Returns what is wrong with an address that an app wants the answer to be sent to, or null. */
 export function redirectUriProblem(uri: string): string | null {
@@ -76,7 +65,7 @@ export function redirectUriProblem(uri: string): string | null {
   if (scheme === 'http') {
     return LOOPBACK.has(url.hostname) ? null : 'A redirect URI with http is only allowed for the own computer';
   }
-  return REFUSED_SCHEMES.has(scheme) ? 'The scheme of a redirect URI is not allowed' : null;
+  return REFUSED_SCHEMES.test(scheme) ? 'The scheme of a redirect URI is not allowed' : null;
 }
 
 /** Apps on the user's computer listen on a different port every time (RFC 8252). Everything else has to be equal. */
@@ -314,8 +303,11 @@ export async function authenticateClient(env: Env, request: Request, form: URLSe
   return client;
 }
 
-/** The part of an app's identity that it cannot invent: where it gets the answer, or where its description is. */
+/**
+ * The part of an address that an app cannot invent: the host of a website, or else the scheme, which decides which program
+ * gets the answer. After a scheme like "cursor:", the host is just text.
+ */
 export function hostOf(address: string): string {
   const url = new URL(address);
-  return url.host || url.protocol;
+  return url.protocol === 'https:' || url.protocol === 'http:' ? url.host : url.protocol;
 }

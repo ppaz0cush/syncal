@@ -256,6 +256,12 @@ export async function reencryptAccount(env: Env): Promise<void> {
   const row = await loadAccount(env);
   if (!row) return;
   const prefix = await currentPrefix(env);
+  // Asked for again when it is needed.
+  await env.DB.prepare(
+    'UPDATE lark_account SET bot_token_enc = NULL WHERE id = 1 AND substr(bot_token_enc, 1, length(?1)) <> ?1',
+  )
+    .bind(prefix)
+    .run();
   const columns = [
     ['app_secret_enc', VAULT_IDS.appSecret],
     ['tokens_enc', VAULT_IDS.tokens],

@@ -28,9 +28,11 @@ sequenceDiagram
   browser does not send it when another site opens the page. The requests of the page itself do send it.
 - An app says who it is in one of two ways. It registers itself, so its name proves nothing. Or its id is the address of a
   description, which proves the host. The approval page shows the difference.
+- The approval page shows the host of a website, or the scheme of a desktop app. Schemes that a website can handle are
+  refused. **Allow** works only after the page was in front for a second, and changes have to be allowed on purpose.
 - A token works for one server only. The access token is valid for an hour. A refresh token can be used once, for 90
   days, and after a year the user has to approve again. When a used refresh token comes back later than 30 seconds, it was
-  copied, and the access ends.
+  copied, and the access ends. Used tokens are therefore kept as long as the approval.
 - An app that does not name the server with `resource` is asked by its permissions, `<id>.read` and `<id>.write`. With
   several servers and neither, the request is refused. Nothing is guessed.
 - **Disconnect** deletes the approval and its tokens, but keeps the registration, because apps remember their id. A new

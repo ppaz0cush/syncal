@@ -36,14 +36,14 @@ interface AccessRow {
   last_used_at: number | null;
   kind: string | null;
   name: string | null;
-  redirect_uris: string | null;
+  redirect_host: string;
 }
 
 /** Apps with at least one approval that still works, the most recently used first. */
 export async function listApps(db: D1Database): Promise<ConnectedApp[]> {
   const { results } = await db
     .prepare(
-      `SELECT g.client_id, g.server_id, g.scope, g.created_at, g.last_used_at, c.kind, c.name, c.redirect_uris
+      `SELECT g.client_id, g.server_id, g.scope, g.created_at, g.last_used_at, g.redirect_host, c.kind, c.name
        FROM oauth_grants g LEFT JOIN oauth_clients c ON c.id = g.client_id
        WHERE EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id AND t.expires_at > ?1)
        ORDER BY COALESCE(g.last_used_at, g.created_at) DESC LIMIT 200`,
@@ -55,7 +55,7 @@ export async function listApps(db: D1Database): Promise<ConnectedApp[]> {
     const app = apps.get(row.client_id) ?? {
       id: row.client_id,
       name: row.name,
-      host: hostOfApp(row),
+      host: row.kind === 'document' ? hostOf(row.client_id) : row.redirect_host,
       access: [],
       connectedAt: row.created_at,
       lastUsedAt: null,
@@ -74,10 +74,4 @@ export async function listApps(db: D1Database): Promise<ConnectedApp[]> {
       });
   }
   return [...apps.values()];
-}
-
-function hostOfApp({ client_id: id, kind, redirect_uris: uris }: AccessRow): string | null {
-  if (kind === 'document') return hostOf(id);
-  const first: unknown = uris === null ? null : JSON.parse(uris)[0];
-  return typeof first === 'string' ? hostOf(first) : null;
 }

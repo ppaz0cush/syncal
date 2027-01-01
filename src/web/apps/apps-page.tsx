@@ -152,7 +152,7 @@ function ConnectedApps() {
   );
 }
 
-const nameOf = (app: ConnectedApp) => app.name ?? app.host ?? 'Unnamed app';
+const nameOf = (app: ConnectedApp) => app.name ?? app.host;
 
 function AppRow({ app, busy, onDisconnect }: { app: ConnectedApp; busy: boolean; onDisconnect: () => void }) {
   const access = app.access.map(({ name, write }) => `${name}: ${write ? 'read and change' : 'read only'}`);
@@ -161,7 +161,7 @@ function AppRow({ app, busy, onDisconnect }: { app: ConnectedApp; busy: boolean;
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p>
           <span className="font-medium">{nameOf(app)}</span>
-          {app.name && app.host && <span className="text-muted"> · {app.host}</span>}
+          {app.name && <span className="text-muted"> · {app.host}</span>}
         </p>
         <p className="text-muted">
           {access.join(' · ')} · connected <DateTime at={app.connectedAt} />

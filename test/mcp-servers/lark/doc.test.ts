@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { docTools } from '../../../src/worker/mcp-servers/lark/tools/doc';
-import { FakeLark } from './fake-lark';
+import { FakeLark, larkError } from './fake-lark';
 
 describe('lark_doc_create', () => {
   it('creates Markdown in a folder and returns document details', async () => {
@@ -23,6 +23,19 @@ describe('lark_doc_create', () => {
       document_id: 'DxNew123456',
       url: 'https://www.larksuite.com/docx/DxNew123456',
       title: 'Notes & Ideas',
+    });
+  });
+
+  it('says that the document is being created when Lark does not tell how far it is', async () => {
+    const lark = new FakeLark()
+      .on('POST', '/open-apis/docs_ai/v1/documents', () => ({ task_id: 'task_1' }))
+      .on('GET', '/open-apis/docs_ai/v1/async_tasks/task_1', () => {
+        throw larkError(99991400, 'rate limited');
+      });
+    const tool = docTools.find((t) => t.name === 'lark_doc_create')!;
+    await expect(tool.handler({ title: 'Async', markdown: 'Body' }, lark.ctx())).rejects.toMatchObject({
+      message: expect.stringContaining('already creating the document (task task_1)'),
+      hint: expect.stringContaining('Do not repeat'),
     });
   });
 

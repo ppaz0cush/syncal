@@ -431,6 +431,26 @@ test('Lark is connected by confirming twice', async () => {
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });
 
+test('missing permissions are asked for until the user has confirmed them', async () => {
+  await page.goto('/apps?add_scopes=im:chat:readonly');
+  await post('/__lark/confirm', { decline: true });
+  await button('Reauthorize').click();
+  await expect(page.getByText('was declined in Lark')).toBeVisible({ timeout: 15_000 });
+  // What the browser does when the user comes back from the tab of Lark.
+  await page.waitForTimeout(11_000);
+  const refetched = page.waitForResponse((response) => response.url().endsWith('/lark/actions/state'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+  await refetched;
+  await expect(page.getByText('was declined in Lark')).toBeVisible();
+  await expect(page.getByText('im:chat:readonly')).toBeVisible();
+
+  await post('/__lark/confirm');
+  await button('Reauthorize').click();
+  await expect(page.getByText('Step 2 of 2')).toBeVisible();
+  await expect(button('Reauthorize')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('im:chat:readonly')).toHaveCount(0);
+});
+
 test('an app gets access when the user allows it, and loses it again', async ({ browser, baseURL }) => {
   const app = await startApp(baseURL!);
   try {
@@ -452,7 +472,10 @@ test('an app gets access when the user allows it, and loses it again', async ({ 
     await visitor.getByRole('link', { name: 'Connect' }).click();
     await visitor.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await visitor.getByRole('button', { name: 'Sign in' }).click();
-    await visitor.getByRole('button', { name: 'Allow', exact: true }).click();
+    const allow = visitor.getByRole('button', { name: 'Allow', exact: true });
+    await expect(allow).toBeDisabled();
+    await visitor.getByLabel('Also allow changes').check();
+    await allow.click();
     await expect(visitor.getByRole('heading', { name: 'App' })).toBeVisible();
     await other.close();
 
