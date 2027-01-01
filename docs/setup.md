@@ -55,10 +55,10 @@ month.
 
 1. Open **Apps** and choose **Connect Lark**. Confirm twice in Lark: first the new personal Lark app, then its permissions.
    The page continues by itself.
-2. Copy the address and add it to the AI app as a remote MCP server.
+2. Below it, choose your AI app and follow the steps.
 3. The app opens syncal and asks for access. Without **Also allow changes** it can only read.
 
-More about it, with commands for some apps: [mcp.md](mcp.md).
+More about it, with troubleshooting: [mcp.md](mcp.md).
 
 ## How reminders behave
 

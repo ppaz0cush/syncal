@@ -431,6 +431,16 @@ test('Lark is connected by confirming twice', async () => {
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });
 
+test('the steps for an app contain the address of the server', async ({ baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByLabel('Which app do you want to connect?').selectOption('Codex');
+  await expect(page.getByRole('list', { name: 'Steps for Codex' })).toContainText('Also allow changes');
+  await button('Copy command').first().click();
+  await expect(page.getByText('Command copied.')).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe(`codex mcp add lark --url ${baseURL}/mcp/lark`);
+});
+
 test('missing permissions are asked for until the user has confirmed them', async () => {
   await page.goto('/apps?add_scopes=im:chat:readonly');
   await post('/__lark/confirm', { decline: true });

@@ -82,6 +82,7 @@ neither do MCP servers.
 | A Lark tool, or the text that explains it to the AI model | `src/worker/mcp-servers/lark/tools/` |
 | Requests to Lark, and what happens after an unclear answer | `src/worker/integrations/lark/client.ts` |
 | Connecting Lark, and renewing its tokens | `connect.ts` and `account.ts` there |
+| The steps for connecting an AI app | `src/web/apps/setup-guide.tsx` |
 | Who may use which MCP server | `src/worker/platform/oauth/`, page in `src/web/apps/authorize-page.tsx` |
 | Duplicate prevention | `src/worker/platform/effects.ts` |
 | Schedules, retries, interrupted runs | `src/worker/platform/{runner,run-queue,follow-up}.ts` |
