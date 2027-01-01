@@ -12,7 +12,7 @@ import { RunPage } from './history/run-page';
 import { IntegrationsPage } from './integrations/integrations-page';
 import { SettingsPage } from './settings/settings-page';
 import { CrashPage, NotFoundPage } from './shell/error-page';
-import { Root } from './shell/shell';
+import { Root, Shell } from './shell/shell';
 import { Page } from './ui/page';
 import './styles.css';
 
@@ -22,6 +22,14 @@ const router = createBrowserRouter([
     errorElement: <CrashPage />,
     children: [
       {
+        // Apps send the user here to ask for access. The address is part of OAuth, see src/worker/mcp/oauth.ts.
+        path: 'oauth/authorize',
+        errorElement: <CrashPage />,
+        lazy: async () => ({ Component: (await import('./apps/authorize-page')).AuthorizePage }),
+        hydrateFallbackElement: <></>,
+      },
+      {
+        element: <Shell />,
         errorElement: <CrashPage />,
         children: [
           { index: true, element: <AutomationsPage /> },
@@ -29,6 +37,11 @@ const router = createBrowserRouter([
           { path: 'history', element: <HistoryPage /> },
           { path: 'history/:runId', element: <RunPage /> },
           { path: 'integrations', element: <IntegrationsPage /> },
+          {
+            path: 'apps',
+            lazy: async () => ({ Component: (await import('./apps/apps-page')).AppsPage }),
+            hydrateFallbackElement: <Page title="Apps">{null}</Page>,
+          },
           { path: 'settings', element: <SettingsPage /> },
           {
             path: 'usage',

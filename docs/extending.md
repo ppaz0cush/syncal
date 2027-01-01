@@ -1,9 +1,10 @@
 # Extending syncal
 
-There are two extension points, both defined in `src/worker/platform/definitions.ts`:
+There are three extension points, both defined in `src/worker/platform/definitions.ts`:
 
 - An **integration** talks to one external service. It knows nothing about automations.
 - An **automation** owns its rules, configuration, actions and data. It uses integrations, and may use several or none.
+- An **MCP server** offers tools to AI apps. It uses integrations too.
 
 Neither needs changes to the platform, the shell or other modules. If you are about to edit `platform/` for one
 automation, look for a way to do it inside the automation first.
@@ -51,6 +52,19 @@ Automations that only read or only write to their own tables need none of the ef
 Increase `configVersion` and handle the old version in `migrateConfig`. Never drop fields the user filled in. If only an
 optional field with a default is added, the schema alone is enough. What both mean for a rollback is in
 [data-model.md](data-model.md#changing-stored-data), as are the rules for all other stored data.
+
+## Add an MCP server
+
+1. Create `src/worker/mcp-servers/<id>/` with an `McpServerDefinition` and add one line to `src/worker/modules.ts`. That is
+   all it takes for the address `/mcp/<id>`, the permissions, the approval page and the **Apps** page. The id is stored
+   and part of the address, so it never changes.
+2. Requests to the service belong into `src/worker/integrations/<service>/`, so that automations can use them too.
+3. Start the names of the tools with the id, and describe them for somebody who knows nothing else. Mark each tool that can
+   change something with `write: true`.
+4. Follow [the rules for tools that change something](mcp.md#tools-that-change-something).
+5. An account that the user has to connect gets `actions`, with their schemas in `src/shared/mcp/<id>.ts`, and a component
+   in `src/web/apps/servers/registry.ts`. Work that has to be done regularly goes into `maintain`.
+6. A call has 10 ms of CPU and 50 external requests. Waiting costs nothing, parsing large answers does.
 
 ## Add a configuration page
 

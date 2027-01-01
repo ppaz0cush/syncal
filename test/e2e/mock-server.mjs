@@ -1,11 +1,12 @@
 /**
- * Stand-in for Notion, TickTick and Cloudflare in browser tests and local development. All data is synthetic and kept
+ * Stand-in for Notion, TickTick, Cloudflare and Lark in browser tests and local development. All data is synthetic and kept
  * in memory.
  *
  *   PORT=8799 node test/e2e/mock-server.mjs
  *   NOTION_API_BASE=http://127.0.0.1:8799/notion
  *   TICKTICK_API_BASE=http://127.0.0.1:8799/ticktick
  *   CLOUDFLARE_API_BASE=http://127.0.0.1:8799/cloudflare
+ *   LARK_API_BASE=http://127.0.0.1:8799/lark
  *
  * Tokens: notion-valid, notion-empty (nothing shared), ticktick-valid and ticktick-second (separate accounts),
  * cloudflare-valid and cloudflare-limited (without the permission "D1 Read").
@@ -15,6 +16,7 @@
  *   GET  /__state                  { today, entries, tasks, requests, notionWriteAttempts }
  *   POST /__behavior               { "count": 2, "status": 500 }  The next 2 task creations fail without creating.
  *                                  { "count": 1, "drop": true }   The next one creates, but the connection drops.
+ *   POST /__lark/confirm           The user confirms whatever Lark is asking for, now and later.
  *   POST /__notion/entries/:id     { name?, expires?, status? }   expires: 'YYYY-MM-DD', { start, end } or null.
  */
 import { createHash } from 'node:crypto';
@@ -60,6 +62,8 @@ function reset() {
     requests: [],
     notionWriteAttempts: 0,
     behavior: { count: 0 },
+    larkConfirmed: false,
+    larkTokens: 0,
   };
 }
 
@@ -71,7 +75,8 @@ const server = createServer(async (request, response) => {
 
   let answer;
   try {
-    const body = text === '' ? {} : JSON.parse(text);
+    const isForm = request.headers['content-type']?.startsWith('application/x-www-form-urlencoded');
+    const body = isForm ? Object.fromEntries(new URLSearchParams(text)) : text === '' ? {} : JSON.parse(text);
     answer = handle({ method: request.method, url, body, headers: request.headers });
   } catch (error) {
     answer = { status: 400, body: { message: error.message } };
@@ -85,7 +90,7 @@ const server = createServer(async (request, response) => {
   response.writeHead(answer.status, { 'Content-Type': 'application/json', ...answer.headers });
   response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body));
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`Mock Notion, TickTick and Cloudflare on http://127.0.0.1:${PORT}`));
+server.listen(PORT, '127.0.0.1', () => console.log(`Mock Notion, TickTick, Cloudflare and Lark on http://127.0.0.1:${PORT}`));
 
 function handle(request) {
   const { pathname } = request.url;
@@ -95,7 +100,36 @@ function handle(request) {
   if (pathname.startsWith('/cloudflare/client/v4/')) {
     return cloudflare(request, pathname.slice('/cloudflare/client/v4'.length));
   }
+  const larkPath = /^\/lark\/lark\/(?:open|accounts)(\/.*)$/.exec(pathname)?.[1];
+  if (larkPath) return lark(request, larkPath);
+  if (pathname === '/lark/feishu/accounts/oauth/v1/app/registration') {
+    if (request.body.action === 'begin') return ok({ device_code: 'device-1', user_code: 'E2E-CODE', interval: 1 });
+    return ok(state.larkConfirmed ? { user_info: { tenant_brand: 'lark' } } : { error: 'authorization_pending' });
+  }
   return { status: 404, body: { message: 'Unknown path' } };
+}
+
+/** Only the international service. A registration starts at Feishu, which sends the app there. */
+function lark({ body }, path) {
+  switch (path) {
+    case '/oauth/v1/app/registration':
+      if (!state.larkConfirmed) return ok({ error: 'authorization_pending' });
+      return ok({ client_id: 'cli_e2e', client_secret: 'lark-app-secret', user_info: { tenant_brand: 'lark' } });
+    case '/oauth/v1/device_authorization':
+      return ok({ device_code: 'device-2', verification_uri_complete: 'https://accounts.example/confirm', interval: 1 });
+    case '/oauth/v3/token':
+      if (body.grant_type !== 'refresh_token' && !state.larkConfirmed) return ok({ error: 'authorization_pending' });
+      state.larkTokens++;
+      return ok({
+        access_token: `lark-access-${state.larkTokens}`,
+        refresh_token: `lark-refresh-${state.larkTokens}`,
+        expires_in: 7200,
+      });
+    case '/open-apis/authen/v1/user_info':
+      return ok({ code: 0, data: { open_id: 'ou_e2e', name: 'Test User', email: 'user@example.test' } });
+    default:
+      return ok({ code: 0, data: {} });
+  }
 }
 
 function ok(body) {
@@ -106,6 +140,10 @@ function control({ method, url, body }) {
   const route = `${method} ${url.pathname}`;
   if (route === 'POST /__reset') {
     reset();
+    return ok({});
+  }
+  if (route === 'POST /__lark/confirm') {
+    state.larkConfirmed = true;
     return ok({});
   }
   if (route === 'GET /__state') {

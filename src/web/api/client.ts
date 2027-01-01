@@ -1,18 +1,24 @@
 import type {
   ApiErrorBody,
   AppSettings,
+  AuthorizationAnswer,
+  AuthorizationPreview,
+  AuthorizationRequest,
   AuthState,
   AutomationDetail,
   AutomationSummary,
   ChangePasswordInput,
+  ConnectedApp,
   ConnectionInfo,
   ConnectionTestResponse,
   CreateConnectionInput,
+  DecideAuthorizationInput,
   ExportFile,
   ImportInput,
   ImportReport,
   IntegrationInfo,
   LoginInput,
+  McpServerInfo,
   OkResult,
   ReadinessIssue,
   RunDetail,
@@ -129,6 +135,19 @@ export const api = {
     request<ConnectionTestResponse>('POST', `/connections/${id(connectionId)}/diagnostics`, {}),
   usage: (connectionId: string, signal?: AbortSignal) =>
     request<UsageReport>('GET', `/connections/${id(connectionId)}/usage`, undefined, signal),
+
+  mcpServers: (signal?: AbortSignal) =>
+    request<{ servers: McpServerInfo[] }>('GET', '/mcp/servers', undefined, signal),
+  /** Endpoint of one MCP server. Its input and result types are defined in src/shared/mcp/<id>.ts. */
+  mcpAction: <Result>(serverId: string, name: string, input: unknown, signal?: AbortSignal) =>
+    request<Result>('POST', `/mcp/servers/${id(serverId)}/actions/${id(name)}`, input, signal),
+  apps: (signal?: AbortSignal) => request<{ apps: ConnectedApp[] }>('GET', '/mcp/apps', undefined, signal),
+  disconnectApp: (appId: string) => request<OkResult>('DELETE', `/mcp/apps/${id(appId)}`),
+  disconnectAllApps: () => request<OkResult>('POST', '/mcp/apps/disconnect', {}),
+  previewAuthorization: (input: AuthorizationRequest, signal?: AbortSignal) =>
+    request<AuthorizationPreview>('POST', '/mcp/authorize/preview', input, signal),
+  decideAuthorization: (input: DecideAuthorizationInput) =>
+    request<AuthorizationAnswer>('POST', '/mcp/authorize/decide', input),
 
   settings: (signal?: AbortSignal) => request<AppSettings>('GET', '/settings', undefined, signal),
   saveSettings: (settings: Partial<AppSettings>) => request<AppSettings>('PUT', '/settings', settings),

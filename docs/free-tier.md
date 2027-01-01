@@ -8,13 +8,14 @@ UTC. The free plan never bills. Limits as of December 2026, see the Cloudflare d
 
 | Resource | Free limit | Expected use | Share |
 | --- | --- | --- | --- |
-| Worker requests | 100,000 per day | Up to a few hundred | < 1 % |
+| Worker requests | 100,000 per day | Up to a few hundred, and one per call of an AI app | < 1 % |
 | Durable Object requests | 100,000 per day | About 100 | < 1 % |
 | Durable Object duration | 13,000 GB-s per day | Less than 4 GB-s per run | < 1 % |
 | D1 rows read | 5 million per day | Less than 50,000 | 1 % |
 | D1 rows written | 100,000 per day | Tens to hundreds | < 1 % |
 | D1 storage | 500 MB per database | About 1 MB per 1,000 transfers | < 1 % |
 | Cron triggers | 5 per account | 1, for any number of automations | |
+| Static files | 20,000 per Worker | About 1,300, mostly the catalog of Lark APIs | 7 % |
 | D1 databases | 10 per account | 1 | |
 
 Loading the usage of a Cloudflare account costs one Worker request, one Durable Object request and a few GB-s, and stores
@@ -28,6 +29,8 @@ These limits belong to the account, so other Workers in it share them.
 
 ## Limits that shape the code
 
+- **Calls of AI apps run in the Worker**, with 10 ms of CPU. They mostly wait for Lark. Answers of Lark above 2 MB are refused,
+  because parsing them takes too long.
 - **10 ms of CPU per request.** Anything heavy runs in a Durable Object, which has 30 s: runs, tables with Notion
   entries, password hashing, export and import.
 - **50 external requests per invocation.** A run stops at about 45 and continues in a follow-up run a minute later. One
@@ -42,6 +45,11 @@ These limits belong to the account, so other Workers in it share them.
 
 `src/worker/integrations/cloudflare/limits.ts` holds every free limit of Cloudflare, with the date it was checked and its
 source. Cloudflare has no interface for them, so a change has to be entered there by hand, and in the table above.
+
+## Strangers
+
+Apps register without a sign-in, which writes to the database. So there are at most 20 registrations per network and 500 in
+total per day, and rate limits in front of them that cost nothing.
 
 ## Where it could get tight
 

@@ -36,6 +36,10 @@ export const keys = {
   integrations: ['integrations'],
   connections: ['connections'],
   usage: ['usage'],
+  mcpServers: ['mcp-servers'],
+  /** What the page of one MCP server shows about its account. */
+  mcpAccount: (serverId: string) => ['mcp-account', serverId],
+  apps: ['apps'],
   automations: ['automations'],
   automation: (id: string) => ['automation', id],
   /** Data owned by the page of one automation. Refreshed after each of its runs. */
@@ -80,6 +84,17 @@ export const integrationsQuery = queryOptions({
 export const connectionsQuery = queryOptions({
   queryKey: keys.connections,
   queryFn: async ({ signal }) => (await api.connections(signal)).connections,
+});
+
+export const mcpServersQuery = queryOptions({
+  queryKey: keys.mcpServers,
+  queryFn: async ({ signal }) => (await api.mcpServers(signal)).servers,
+  staleTime: Infinity,
+});
+
+export const appsQuery = queryOptions({
+  queryKey: keys.apps,
+  queryFn: async ({ signal }) => (await api.apps(signal)).apps,
 });
 
 /** One report costs the Worker many external requests, so it is read only when the user wants to see it. */

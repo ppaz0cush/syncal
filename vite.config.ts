@@ -15,6 +15,12 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     // Keep the original Host header: the Worker compares it with Origin.
-    proxy: { '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false } },
+    proxy: Object.fromEntries(
+      // Like run_worker_first in wrangler.jsonc.
+      ['/api/', '^/mcp(/|$)', '^/oauth/(register|token|revoke)$', '/.well-known/'].map((path) => [
+        path,
+        { target: 'http://127.0.0.1:8787', changeOrigin: false },
+      ]),
+    ),
   },
 });

@@ -12,7 +12,16 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    // Everything that is not a page of the web app. "/oauth/authorize" is one, so it is missing here on purpose.
+    "run_worker_first": [
+      "/api/*",
+      "/mcp",
+      "/mcp/*",
+      "/oauth/register",
+      "/oauth/token",
+      "/oauth/revoke",
+      "/.well-known/*"
+    ]
   },
   "d1_databases": [
     {
@@ -32,6 +41,11 @@
     "AutomationRunner": { "type": "durable-object", "storage": "sqlite" },
     "AuthGuard": { "type": "durable-object", "storage": "sqlite" }
   },
+  // Free, and counted without using the database. The ids are only unique within the Cloudflare account.
+  "ratelimits": [
+    { "name": "APP_LIMIT", "namespace_id": "7201", "simple": { "limit": 120, "period": 60 } },
+    { "name": "REGISTRATION_LIMIT", "namespace_id": "7202", "simple": { "limit": 10, "period": 60 } }
+  ],
   // Safety net only: re-arms Durable Object alarms and prunes old history.
   "triggers": { "crons": ["23 * * * *"] }
 }

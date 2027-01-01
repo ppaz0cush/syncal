@@ -1,6 +1,9 @@
 /** One journey through the real app, from an empty database to daily use. The tests build on each other. */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Locator, type Page, type Response } from '@playwright/test';
 
@@ -8,7 +11,7 @@ const MOCK = 'http://127.0.0.1:8899';
 const REMINDER = '/automations/notion-expiration-reminder';
 const PASSWORD = 'first-e2e-password';
 const NEW_PASSWORD = 'second-e2e-password';
-const TOKENS = ['notion-valid', 'ticktick-valid', 'notion-wrong', 'cloudflare-valid', 'cloudflare-limited'];
+const TOKENS = ['notion-valid', 'ticktick-valid', 'notion-wrong', 'cloudflare-valid', 'cloudflare-limited', 'lark-app-secret', 'lark-access', 'lark-refresh'];
 /** Entries of the mock server that expire within a week, and the one that gets a longer reminder below. */
 const DUE = [
   'Cloud storage plan',
@@ -368,6 +371,108 @@ test('the usage page shows what is close to a limit, what is unknown and which a
   for (const secret of [...TOKENS, 'plain text that must not be shown']) expect(report).not.toContain(secret);
 });
 
+/** A small AI app on another site. Its start page sends the user to syncal, and it keeps the answer. */
+async function startApp(baseURL: string) {
+  const answers: URLSearchParams[] = [];
+  let start = '';
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, 'http://app');
+    if (url.pathname === '/callback') answers.push(url.searchParams);
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end(url.pathname === '/' ? `<a href="${start.replaceAll('&', '&amp;')}">Connect</a>` : '<h1>App</h1>');
+  });
+  await new Promise<void>((resolve) => void server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const redirectUri = `${origin}/callback`;
+
+  const post = (path: string, body: object, token?: string) =>
+    fetch(baseURL + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  const { resource } = await (await fetch(`${baseURL}/.well-known/oauth-protected-resource/mcp/lark`)).json();
+  const metadata = { client_name: 'Assistant', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' };
+  const { client_id: clientId } = await (await post('/oauth/register', metadata)).json();
+  const verifier = 'e2e-verifier-'.repeat(4);
+  start = `${baseURL}/oauth/authorize?${new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+    state: 'e2e-state',
+    resource,
+  })}`;
+  const callTool = (token: string, name: string, args: object) => {
+    const params = { name, arguments: args };
+    return post('/mcp/lark', { jsonrpc: '2.0', id: 1, method: 'tools/call', params }, token);
+  };
+  return {
+    origin,
+    answers,
+    callTool,
+    exchange: async (code: string): Promise<string> => {
+      const grant = { grant_type: 'authorization_code', client_id: clientId, code, code_verifier: verifier };
+      return (await (await post('/oauth/token', grant)).json()).access_token;
+    },
+    stop: () => server.close(),
+  };
+}
+
+test('Lark is connected by confirming twice', async () => {
+  await page.getByRole('link', { name: 'Apps' }).first().click();
+  await button('Connect Lark').click();
+  await expect(page.getByText('Step 1 of 2')).toBeVisible();
+  await expect(page.getByText('E2E-CODE')).toBeVisible();
+  await post('/__lark/confirm');
+  await expect(page.getByText('Step 2 of 2')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('user@example.test')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+});
+
+test('an app gets access when the user allows it, and loses it again', async ({ browser, baseURL }) => {
+  const app = await startApp(baseURL!);
+  try {
+    // Coming from another site, the browser does not send the session at first. The user must not notice.
+    await page.goto(app.origin);
+    await page.getByRole('link', { name: 'Connect' }).click();
+    await expect(page.getByRole('heading', { name: 'Allow Assistant to use Lark?' })).toBeVisible();
+    await expect(page.getByText('This computer (127.0.0.1')).toBeVisible();
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(violations.map(({ id }) => id)).toEqual([]);
+    await button('Do not allow').click();
+    await expect(page.getByRole('heading', { name: 'App' })).toBeVisible();
+    expect(Object.fromEntries(app.answers[0]!)).toMatchObject({ error: 'access_denied', state: 'e2e-state', iss: baseURL });
+
+    // In a browser without a session, the same address asks for the password first.
+    const other = await browser.newContext();
+    const visitor = await other.newPage();
+    await visitor.goto(app.origin);
+    await visitor.getByRole('link', { name: 'Connect' }).click();
+    await visitor.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await visitor.getByRole('button', { name: 'Sign in' }).click();
+    await visitor.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(visitor.getByRole('heading', { name: 'App' })).toBeVisible();
+    await other.close();
+
+    const token = await app.exchange(app.answers[1]!.get('code')!);
+    const found = await app.callTool(token, 'lark_api_search', { query: 'send message', include_docs: false });
+    expect(await found.text()).toContain('im.v1.message.create');
+    const described = await app.callTool(token, 'lark_api_describe', { name: 'im.v1.message.create' });
+    expect(await described.text()).toContain('receive_id');
+    expect(await (await app.callTool(token, 'lark_me', {})).text()).toContain('ou_e2e');
+
+    await page.goto('/apps');
+    await expect(page.getByText('Lark: read and change')).toBeVisible();
+    await button('Disconnect Assistant').click();
+    await expect(page.getByText('No apps yet')).toBeVisible();
+    expect((await app.callTool(token, 'lark_me', {})).status).toBe(401);
+  } finally {
+    app.stop();
+  }
+});
+
 test('an export contains no secret and can be imported again', async () => {
   await page.getByRole('link', { name: 'Settings' }).first().click();
   const downloading = page.waitForEvent('download');
@@ -405,7 +510,7 @@ test('changing the password signs out other browsers', async ({ browser, baseURL
   await page.getByLabel('New password', { exact: true }).fill(NEW_PASSWORD);
   await page.getByLabel('Repeat the new password').fill(NEW_PASSWORD);
   await button('Change password').click();
-  await expect(page.getByText('Password changed. All other sessions are signed out.')).toBeVisible();
+  await expect(page.getByText('Password changed. All other sessions are signed out and all apps are disconnected.')).toBeVisible();
   expect((await other.request.get(settings)).status()).toBe(401);
   await other.close();
 
@@ -425,7 +530,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     test(`pages are accessible and fit on a ${device} in ${colorScheme} mode`, async () => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.setViewportSize(viewport);
-      for (const path of ['/', REMINDER, '/history', '/integrations', '/settings', '/usage']) {
+      for (const path of ['/', REMINDER, '/history', '/integrations', '/apps', '/settings', '/usage']) {
         await page.goto(path);
         await page.waitForLoadState('networkidle');
         const { violations } = await new AxeBuilder({ page }).analyze();

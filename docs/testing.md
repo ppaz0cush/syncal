@@ -3,7 +3,7 @@
 | Layer | Command | What it uses |
 | --- | --- | --- |
 | Unit and integration | `npm test` | The Workers runtime with a real local D1 and real Durable Objects. External services are faked. |
-| Browser | `npm run test:e2e` | The built app, the local Worker with an empty database, and `test/e2e/mock-server.mjs` in place of Notion, TickTick and Cloudflare. Needs `npx playwright install chromium` once. |
+| Browser | `npm run test:e2e` | The built app, the local Worker with an empty database, and `test/e2e/mock-server.mjs` in place of Notion, TickTick, Cloudflare and Lark. Needs `npx playwright install chromium` once. |
 | Live | By hand in the deployed app | Your real accounts, see below |
 
 CI runs the first two for every push to `main` and every pull request. No automated test ever calls a real service.
@@ -39,6 +39,8 @@ These depend on services that cannot be tested without real tokens:
 5. The usage of Cloudflare, compared with the dashboard: requests and D1 rows of today, the D1 storage, and under **R2 >
    Overview** the storage and operations of the billing period. Then remove one permission from the token and check that
    its numbers become unknown, and not 0.
+6. **Apps**: connect Lark, then connect an AI app and let it read something, send a message to yourself and delete a test
+   event. A day later, and again after more than a week, a call still works without a new confirmation.
 
 ## Guidelines
 

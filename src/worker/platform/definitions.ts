@@ -1,9 +1,10 @@
 /**
- * The two extension points of the application.
+ * The three extension points of the application.
  *
  * - An integration knows how to talk to one external service. It knows nothing about automations.
  * - An automation owns its business rules, configuration, actions and data. It uses integrations through
  *   `ctx.connect(...)` and never touches credentials.
+ * - An MCP server offers tools to AI apps at its own address. It uses integrations too.
  *
  * The platform owns scheduling, run history, retries, sessions, encryption and the effect ledger.
  */
@@ -162,6 +163,95 @@ export interface AutomationDefinition<Config = unknown> {
     data: unknown,
     options: { dryRun: boolean },
   ) => Promise<{ changes: string[]; warnings: string[] }>;
+}
+
+// --- MCP servers ----------------------------------------------------------------------------------
+
+/** The subset of JSON Schema that src/worker/mcp/validate.ts checks. */
+export interface JsonSchema {
+  type?: JsonType | JsonType[];
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  enum?: (string | number | boolean)[];
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  additionalProperties?: boolean | JsonSchema;
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+}
+type JsonType = 'object' | 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'null';
+
+export interface McpToolResult {
+  content: { type: 'text'; text: string }[];
+  structuredContent?: unknown;
+  isError?: boolean;
+}
+
+export interface McpTool<Context> {
+  /** Starts with the id of the server, except for names that AI apps prescribe. */
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: JsonSchema & { type: 'object' };
+  annotations: {
+    title?: string;
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
+  /** Can change something. Such a tool is hidden from apps that may only read. */
+  write: boolean;
+  /**
+   * One call of the AI app. It never repeats a write on its own, unless the first one was certainly not applied. When a
+   * write has an unclear outcome, or only some of several writes worked, the error has to say so.
+   */
+  handler: (args: any, ctx: Context) => Promise<McpToolResult>;
+}
+
+export interface McpCall {
+  env: Env;
+  /** Work that has to finish even when the app disconnects. */
+  background: Pick<ExecutionContext, 'waitUntil'>;
+  /** Address of this app, for links in messages. */
+  origin: string;
+}
+
+export interface McpAction {
+  input: z.ZodType;
+  handler: (call: McpCall, input: never) => Promise<unknown>;
+}
+
+export interface McpServerDefinition<Context = unknown> {
+  /** Stable key: part of the address, of the permissions and of stored approvals. Never rename it. */
+  id: string;
+  name: string;
+  description: string;
+  /** Tells the AI model how to use the tools. */
+  instructions: string;
+  tools: McpTool<Context>[];
+  createContext: (call: McpCall) => Promise<Context>;
+  /** Text for the AI model. Return null for an unknown error, which is then logged and reported generically. */
+  describeError?: (error: unknown) => string | null;
+  /** Extra endpoints for the web page: POST /api/mcp/servers/:id/actions/:name */
+  actions: Record<string, McpAction>;
+  /** Hourly, small and safe to repeat. */
+  maintain?: (call: Omit<McpCall, 'origin'>) => Promise<void>;
+}
+
+/** Keeps the action input type and its schema in sync. */
+export function defineMcpAction<Schema extends z.ZodType>(
+  input: Schema,
+  handler: (call: McpCall, input: z.infer<Schema>) => Promise<unknown>,
+): McpAction {
+  return { input, handler: handler as McpAction['handler'] };
 }
 
 /** Keeps the action input type and its schema in sync. */

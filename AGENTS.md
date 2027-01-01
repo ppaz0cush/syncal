@@ -9,6 +9,7 @@ before convenience.**
 | [docs/architecture.md](docs/architecture.md) | change how runs, schedules or duplicate prevention work |
 | [docs/data-model.md](docs/data-model.md) | **change anything that is stored**: tables, configuration, effects, exports |
 | [docs/extending.md](docs/extending.md) | add an integration, an automation or a page |
+| [docs/mcp.md](docs/mcp.md) | touch the access of AI apps, an MCP server or Lark |
 | [docs/testing.md](docs/testing.md) | write tests |
 | [docs/deployment.md](docs/deployment.md) | deploy, roll back, restore or export |
 | [docs/free-tier.md](docs/free-tier.md) | add requests, queries or schedules |
@@ -36,24 +37,31 @@ src/shared/                 Used by Worker and web app; no Worker or DOM APIs
   usage.ts                  Report on the used limits of an account, the same for every service
   schedule.ts, time.ts      Schedules and time-zone-safe calendar dates
   automations/<type>.ts     Configuration schema, pure rules and action contracts of one automation
+  mcp/<id>.ts               Action contracts of one MCP server
 src/worker/
   index.ts                  Entry point: fetch, cron, Durable Object exports
-  modules.ts                Lists every integration and automation, one line each
+  modules.ts                Lists every integration, automation and MCP server, one line each
   api/                      HTTP routes: check the input, call the platform
   platform/                 Generic: auth, sessions, runs, runner, effect ledger, connections, export
-  platform/definitions.ts   The two extension points: IntegrationDefinition and AutomationDefinition
+  platform/definitions.ts   The extension points: IntegrationDefinition, AutomationDefinition, McpServerDefinition
+  platform/oauth/           Access of AI apps: registrations, approvals, tokens
+  mcp/                      Addresses for AI apps, /mcp/<id> and /oauth/*: protocol and endpoints, generic
+  mcp-servers/<id>/         Tools of one MCP server
   integrations/<service>/   One external service each; knows nothing about automations
   automations/<type>/       One automation each; owns its rules, actions and tables
 src/web/
   automations/<type>/       Configuration page of one automation, listed in automations/registry.ts
+  apps/                     Apps page, approval page; the account of each MCP server in apps/servers/
   usage/                    Usage page: verdict, limits and apps of any integration that offers `usage`
 test/                       Mirrors src/
   compat/                   Data written by earlier versions. Never edit a recorded .sql or .json file, only add new ones.
-  e2e/                      Browser tests and the mock Notion/TickTick/Cloudflare server
+  e2e/                      Browser tests and the mock Notion/TickTick/Cloudflare/Lark server
 ```
 
-Dependencies point one way: `automations -> integrations -> platform -> shared`. The platform must never mention a connected
-service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automations never import each other.
+Dependencies point one way: `automations -> integrations -> platform -> shared`. `mcp-servers` sit beside `automations`, and
+`mcp` beside `api`. The platform must never mention a connected
+service (Notion, TickTick, Lark, a Cloudflare account), tasks or reminders. Automations never import each other, and
+neither do MCP servers.
 `.oxlintrc.json` enforces this: if it refuses an import, move the code instead of changing the rule.
 
 ## Where to change what
@@ -71,6 +79,10 @@ service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automation
 | What is read from Cloudflare, and in which order | `collect.ts` there; datasets in `analytics.ts`, lists in `resources.ts` |
 | How the numbers of the usage report are calculated | `metrics.ts` there, R2 in `r2.ts`, apps in `apps.ts` |
 | When a limit needs attention, or the page says "All good" | `src/shared/usage.ts`, `judgeUsage` in `src/web/usage/summary.ts` |
+| A Lark tool, or the text that explains it to the AI model | `src/worker/mcp-servers/lark/tools/` |
+| Requests to Lark, and what happens after an unclear answer | `src/worker/integrations/lark/client.ts` |
+| Connecting Lark, and renewing its tokens | `connect.ts` and `account.ts` there |
+| Who may use which MCP server | `src/worker/platform/oauth/`, page in `src/web/apps/authorize-page.tsx` |
 | Duplicate prevention | `src/worker/platform/effects.ts` |
 | Schedules, retries, interrupted runs | `src/worker/platform/{runner,run-queue,follow-up}.ts` |
 | Sign-in and sessions | `src/worker/platform/{auth-guard,sessions,password}.ts`, `src/worker/api/protection.ts` |
@@ -83,15 +95,19 @@ service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automation
    only the user may ask for it.
 2. **Every external write goes through `ctx.effects.executeOnce`** with a stable key, and every run starts with
    `ctx.effects.verifyUnresolved`. Never call a create endpoint directly and never add automatic retries around one.
-   The only exception is a connection diagnostic, which the user starts by hand and which cleans up after itself.
+   There are two exceptions. A connection diagnostic, which the user starts by hand and which cleans up after itself. And a
+   tool call of an AI app, which a person asks for: it is never repeated after an unclear outcome, and says what is done and
+   what is unknown, see `docs/mcp.md`. An automation never uses the tools.
 3. **An unclear outcome is not a failure.** Timeouts, 5xx and unreadable responses must be verified before a retry.
-4. **Never rename** an integration `id`, an automation `type`, or the format of an effect key. They are stored data.
+4. **Never rename** an integration `id`, an automation `type`, the `id` of an MCP server, or the format of an effect key. They are stored data.
 5. **Migrations are append-only.** Add a new numbered file; never edit an applied one. Only additive changes, so that the
    previous Worker version keeps working and can be rolled back.
 6. **Stored data stays readable forever.** Schemas that read it may only become more tolerant. Config changes need
    `configVersion` + `migrateConfig`, and never drop fields the user filled in. See `docs/data-model.md`.
-7. **Secrets** exist only in Worker secrets and in `connections.credentials_enc`. Never log, return or store them. Never
-   put upstream error text into messages: TickTick repeats the token in its 401 responses.
+7. **Secrets** exist only in Worker secrets, in `connections.credentials_enc` and in the `*_enc` columns of `lark_account` and
+   `lark_flow`. Tokens of AI apps are stored as hashes. Never log, return or store them. Never
+   put upstream error text into messages: TickTick repeats the token in its 401 responses. Only a tool
+   may pass on a message of Lark, and only to the AI app that made the call.
 8. **Notion and Cloudflare are read-only.** Their clients must not contain any method that writes. Setup steps ask for
    Cloudflare permissions of the level "Read" only.
 9. **$0 forever.** No paid Cloudflare feature, trial or third-party service.
@@ -134,6 +150,16 @@ service (Notion, TickTick, a Cloudflare account), tasks or reminders. Automation
 - Cloudflare writes some ids with dashes in one answer and without them in another. Compare them through `readings.ts`.
 - Nothing is stored, cached or scheduled.
 
+## Business rules of the access for AI apps
+
+- One address, one pair of permissions and one set of tokens per MCP server. A token for one is worthless at another.
+- Only the signed-in user allows an app, on a page that shows where the answer goes. Nothing is sent to an address that the
+  app has not registered.
+- When it is not clear which server an app means, the request is refused. Never guess.
+- Disconnecting keeps the registration of an app. A new password disconnects all apps.
+- Lark accepts a refresh token once. Never store one without checking that it replaces the one that was read, and never
+  renew outside `getUserAccessToken`.
+
 ## Releasing a change
 
 1. `npm run check` and `npm run test:e2e` pass, and the docs match the code.
@@ -149,7 +175,7 @@ both test commands. A new `compatibility_date` in `wrangler.jsonc` is a change l
 
 ## Known risks
 
-- Notion, TickTick and Cloudflare are only simulated in tests. What only real accounts can prove is listed in `docs/testing.md`.
+- Notion, TickTick, Cloudflare and Lark are only simulated in tests. What only real accounts can prove is listed in `docs/testing.md`.
 - TickTick cannot look up a deleted task. If the answer to a create request is lost and the user deletes that task within ten
   minutes, it is created once more.
 - A copied cookie of the current session survives a password change, see `SECURITY-REVIEW.md`.

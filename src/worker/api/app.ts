@@ -7,6 +7,7 @@ import { AppError, logUnexpected, toSafeError } from '../platform/errors';
 import { unwrap } from '../platform/rpc';
 import { transferRunner } from '../platform/runners';
 import { authRoutes } from './auth';
+import { appRoutes } from './apps';
 import { automationRoutes } from './automations';
 import { connectionRoutes } from './connections';
 import { limitBody, requireJson, requireSameOrigin, requireSession, secureHeaders } from './protection';
@@ -22,6 +23,7 @@ app.use('*', secureHeaders, requireSameOrigin, requireSession, limitBody, requir
 app.get('/health', (c) => c.json({ ok: true, version } satisfies HealthInfo));
 app.route('/auth', authRoutes);
 app.route('/automations', automationRoutes);
+app.route('/mcp', appRoutes);
 app.route('/runs', runRoutes);
 app.get('/integrations', (c) => c.json({ integrations: listIntegrations() }));
 app.route('/connections', connectionRoutes);

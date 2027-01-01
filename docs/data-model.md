@@ -28,6 +28,9 @@ Durable Objects hold only what can be rebuilt: alarms and the counters against p
 | `connections.credentials_enc` | `platform/vault.ts` | Envelope with a version and the fingerprint of its key |
 | `connections.credentials_set_at` | `platform/connections.ts` | 0 for connections from before migration 0003 |
 | `auth_credential.password_hash` | `platform/password.ts` | Contains its parameters. Weaker hashes are replaced at the next sign-in. |
+| `oauth_grants.server_id`, `.scope` | `id` of the `McpServerDefinition`; `platform/oauth/resources.ts` | Never renamed: every connected app would lose its access. Scopes are `<id>.read` and `<id>.write`. |
+| `oauth_tokens`, `oauth_codes` | `platform/oauth/tokens.ts` | SHA-256 of values that start with `syncal_at_`, `syncal_rt_` and `syncal_ac_` |
+| `lark_account.*_enc` | `integrations/lark/account.ts` | Envelopes of `platform/vault.ts`, bound to the names in `VAULT_IDS` |
 | `settings` | `appSettingsSchema` in `src/shared/api.ts` | One row per setting. An unreadable value falls back to its default. |
 | Export file | `exportFileSchema` in `src/shared/api.ts`; `data` belongs to the automation | Unknown keys are ignored |
 
@@ -60,6 +63,7 @@ Rules behind the table:
 ## What an export does not contain
 
 - Credentials, password, sessions and history.
+- The Lark account and the access of AI apps. Both have to be connected again.
 - **Resets.** An export has only `done` and `uncertain` records. After an import into an empty app, an entry that was reset
   counts as new. That is the same result, but if the new task cannot be confirmed, the app can mistake the task from before
   the reset for it.

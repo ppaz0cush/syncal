@@ -26,7 +26,7 @@
           {
             "patterns": [
               {
-                "regex": "^\\.\\./(modules|api|automations|integrations|index)(/|$)|/web/",
+                "regex": "^(\\.\\./)+(modules|api|automations|integrations|mcp|mcp-servers|index)(/|$)|/web/",
                 "message": "The platform knows modules only through platform/registry.ts."
               }
             ]
@@ -42,7 +42,7 @@
           {
             "patterns": [
               {
-                "regex": "^\\.\\./(modules|automations|integrations|index)(/|$)|/web/",
+                "regex": "^\\.\\./(modules|automations|integrations|mcp|mcp-servers|index)(/|$)|/web/",
                 "message": "The API is generic. Offer an action in the automation instead."
               }
             ]
@@ -58,7 +58,7 @@
           {
             "patterns": [
               {
-                "regex": "^\\.\\./[^.]|^\\.\\./\\.\\./(modules|api|automations|index)(/|$)|/web/",
+                "regex": "^\\.\\./[^.]|^\\.\\./\\.\\./(modules|api|automations|mcp|mcp-servers|index)(/|$)|/web/",
                 "message": "An integration uses only the platform and shared code."
               }
             ]
@@ -74,8 +74,40 @@
           {
             "patterns": [
               {
-                "regex": "^\\.\\./[^.]|^\\.\\./\\.\\./(modules|api|index)(/|$)|/web/",
+                "regex": "^\\.\\./[^.]|^\\.\\./\\.\\./(modules|api|mcp|mcp-servers|index)(/|$)|/web/",
                 "message": "An automation uses only integrations, the platform and shared code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/worker/mcp/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./(modules|api|automations|integrations|mcp-servers|index)(/|$)|/web/",
+                "message": "The protocol is generic. It knows MCP servers only through platform/registry.ts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/worker/mcp-servers/*/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+(modules|api|automations|mcp|mcp-servers|index)(/|$)|/web/",
+                "message": "An MCP server uses only integrations, the platform and shared code."
               }
             ]
           }
