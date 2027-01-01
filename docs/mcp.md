@@ -69,14 +69,8 @@ npm package of Lark (MIT, see `NOTICE.txt` there). `npm run lark:catalog` builds
 
 ## Connect an app
 
-Copy the address from the **Apps** page. In Claude and ChatGPT, add it as a custom connector. For others:
-
-```sh
-copilot mcp add --transport http lark <address>
-claude mcp add --transport http lark <address>
-```
-
-VS Code, Cursor, OpenCode and others take it as a remote MCP server with Streamable HTTP and OAuth.
+The **Apps** page has the address and the steps for Claude, ChatGPT, Copilot CLI, Claude Code, Codex, VS Code, Cursor and
+OpenCode. They are kept in `src/web/apps/setup-guide.tsx`, and have to be changed there when an app changes its menus.
 
 | Problem | What to do |
 | --- | --- |

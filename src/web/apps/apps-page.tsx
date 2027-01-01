@@ -6,16 +6,20 @@ import { appsQuery, keys, mcpServersQuery, queryClient } from '../api/queries';
 import { plural } from '../lib/format';
 import { Button } from '../ui/button';
 import { Empty, LoadError, Skeleton, SkeletonRows } from '../ui/feedback';
-import { Input } from '../ui/field';
 import { Page } from '../ui/page';
 import { Ago, DateTime } from '../ui/time';
 import { useToast } from '../ui/toast';
+import { Copyable } from './copyable';
 import { accounts } from './servers/registry';
+import { SetupGuide } from './setup-guide';
 
 export function AppsPage() {
   const servers = useQuery(mcpServersQuery);
   return (
-    <Page title="Apps" description="AI apps such as Claude, ChatGPT or Copilot can work with your accounts through MCP.">
+    <Page
+      title="Apps"
+      description="AI apps such as Claude, ChatGPT or Copilot can work with your accounts through MCP."
+    >
       {servers.data ? (
         <div className="space-y-8">
           {servers.data.map((server) => (
@@ -48,42 +52,21 @@ function ServerSection({ server }: { server: McpServerInfo }) {
       <p className="text-muted">
         {server.description} {plural(server.readTools, 'tool')} to read, {server.writeTools} to change things.
       </p>
-      <ServerAddress server={server} />
       {Account && (
-        <div className="mt-4 border-t pt-4">
+        <div className="mt-4">
+          <h3 className="mb-2 font-medium">1. Your {server.name} account</h3>
           <Suspense fallback={<Skeleton className="w-56" />}>
             <Account />
           </Suspense>
         </div>
       )}
-    </section>
-  );
-}
-
-function ServerAddress({ server }: { server: McpServerInfo }) {
-  const toast = useToast();
-  const copy = useMutation({
-    mutationFn: () => navigator.clipboard.writeText(server.url),
-    networkMode: 'always',
-    onSuccess: () => toast.success('Address copied.'),
-  });
-  return (
-    <div className="mt-3">
-      <div className="flex max-w-xl gap-2">
-        <Input
-          readOnly
-          aria-label={`Address of ${server.name}`}
-          value={server.url}
-          onFocus={(event) => event.target.select()}
-        />
-        <Button onClick={() => copy.mutate()}>Copy</Button>
+      <div className="mt-5 border-t pt-4">
+        <h3 className="mb-2 font-medium">{Account ? '2. Connect an AI app' : 'Connect an AI app'}</h3>
+        <p>Every app needs this address:</p>
+        <Copyable label="Address" text={server.url} />
+        <SetupGuide server={server} />
       </div>
-      <p className="mt-1 text-muted">
-        {copy.isError
-          ? 'The browser did not allow copying. Select the address and copy it by hand.'
-          : 'Enter this address in the app as a remote MCP server. The app then asks you here for access.'}
-      </p>
-    </div>
+    </section>
   );
 }
 
