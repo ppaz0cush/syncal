@@ -13,7 +13,7 @@
  *   POST   /api/auth/setup (public)  SetupInput -> AuthState     first run only, needs SETUP_TOKEN
  *   POST   /api/auth/login (public)  LoginInput -> AuthState
  *   POST   /api/auth/logout                     -> AuthState
- *   POST   /api/auth/password  ChangePasswordInput -> OkResult   signs out all other sessions
+ *   POST   /api/auth/password  ChangePasswordInput -> OkResult   signs out all other sessions and apps
  *   GET    /api/auth/sessions                   -> { sessions: SessionInfo[] }
  *   DELETE /api/auth/sessions/:id               -> OkResult
  *   POST   /api/auth/sessions/revoke-others     -> OkResult
@@ -39,6 +39,14 @@
  *   POST   /api/connections/:id/test            -> ConnectionTestResponse
  *   POST   /api/connections/:id/diagnostics     -> ConnectionTestResponse   performs real, self-cleaning writes
  *   GET    /api/connections/:id/usage           -> UsageReport       only integrations with hasUsage; see usage.ts
+ * AI apps (their own endpoints, /mcp/:id and /oauth/*, follow MCP and OAuth instead; see docs/mcp.md)
+ *   GET    /api/mcp/servers                     -> { servers: McpServerInfo[] }
+ *   POST   /api/mcp/servers/:id/actions/:name  (action input) -> action-specific result
+ *   GET    /api/mcp/apps                        -> { apps: ConnectedApp[] }
+ *   DELETE /api/mcp/apps/:id                    -> OkResult
+ *   POST   /api/mcp/apps/disconnect             -> OkResult          disconnects every app
+ *   POST   /api/mcp/authorize/preview  AuthorizationRequest -> AuthorizationPreview
+ *   POST   /api/mcp/authorize/decide   DecideAuthorizationInput -> AuthorizationAnswer
  * Settings and data
  *   GET    /api/settings                        -> AppSettings
  *   PUT    /api/settings           Partial<AppSettings> -> AppSettings
@@ -58,6 +66,7 @@
  *   run_in_progress (409)       a run with specific input was requested while another run is queued or running
  *   connection_in_use (409)     details: { automations: { automationId: string; name: string }[] }
  *   name_taken (409)            another connection of the same integration has this name
+ *   unknown_app, invalid_redirect (400)  an authorization request that cannot be answered, not even with a refusal
  *   verification_pending (409)  details: { verifyAfter: number }. An unclear effect cannot be resolved by hand yet
  */
 import { z } from 'zod';
@@ -341,3 +350,71 @@ export interface ImportReport {
   changes: string[];
   warnings: string[];
 }
+
+// --- AI apps --------------------------------------------------------------------------------------
+
+export interface McpServerInfo {
+  id: string;
+  name: string;
+  description: string;
+  /** What the user enters in an AI app. */
+  url: string;
+  readTools: number;
+  writeTools: number;
+}
+
+export interface ConnectedApp {
+  id: string;
+  /** Chosen by the app itself. */
+  name: string | null;
+  /** Host of a website, or the scheme of a desktop app such as "cursor:". */
+  host: string;
+  access: { serverId: string; name: string; write: boolean }[];
+  connectedAt: number;
+  lastUsedAt: number | null;
+}
+
+const parameter = z.string().max(4000).optional();
+
+/** The parameters with which an app opens /oauth/authorize, unchanged. */
+export const authorizationRequestSchema = z.object({
+  client_id: parameter,
+  redirect_uri: parameter,
+  response_type: parameter,
+  code_challenge: parameter,
+  code_challenge_method: parameter,
+  scope: parameter,
+  state: parameter,
+  resource: parameter,
+});
+export type AuthorizationRequest = z.infer<typeof authorizationRequestSchema>;
+
+export interface AuthorizationAnswer {
+  /** Address of the app. Open it to finish. */
+  redirectTo: string;
+}
+
+interface AskingApp {
+  name: string | null;
+  /** Proven origin of the app. null: the app only says who it is. */
+  verifiedHost: string | null;
+  /** Where the answer goes: host of a website, or the scheme of a desktop app such as "cursor:". */
+  redirectHost: string;
+}
+
+export type AuthorizationPreview =
+  | {
+      kind: 'question';
+      app: AskingApp;
+      server: { id: string; name: string; description: string };
+      /** The app also wants to change things. */
+      write: boolean;
+    }
+  | ({ kind: 'refused'; app: AskingApp; message: string } & AuthorizationAnswer);
+
+export const decideAuthorizationInputSchema = z.object({
+  request: authorizationRequestSchema,
+  allow: z.boolean(),
+  allowWrite: z.boolean(),
+});
+export type DecideAuthorizationInput = z.infer<typeof decideAuthorizationInputSchema>;

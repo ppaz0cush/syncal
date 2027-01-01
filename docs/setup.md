@@ -51,6 +51,15 @@ A missing permission breaks nothing: the numbers that need it are shown as unkno
 your invoices. The app uses it only to find the billing period of R2 and the plan. Without it, R2 is counted by calendar
 month.
 
+## 6. Connect Lark and AI apps (optional)
+
+1. Open **Apps** and choose **Connect Lark**. Confirm twice in Lark: first the new personal Lark app, then its permissions.
+   The page continues by itself.
+2. Copy the address and add it to the AI app as a remote MCP server.
+3. The app opens syncal and asks for access. Without **Also allow changes** it can only read.
+
+More about it, with commands for some apps: [mcp.md](mcp.md).
+
 ## How reminders behave
 
 - A task is created once per entry and expiration date. Renaming the entry, changing its reminder, or completing or

@@ -4,6 +4,7 @@ import type { ChangePasswordInput, SetupInput } from '../../shared/api';
 import type { Env } from '../env';
 import { AppError } from './errors';
 import { hashPassword, verifyPassword } from './password';
+import { disconnectAllApps } from './oauth/tokens';
 import { RateLimiter } from './rate-limit';
 import { toRpcResult, type RpcResult } from './rpc';
 import { createSession } from './sessions';
@@ -68,7 +69,7 @@ export class AuthGuard extends DurableObject<Env> {
     });
   }
 
-  /** Signs out every session except the given one. */
+  /** Signs out every session except the given one, and every app: whoever knew the password could have allowed one. */
   changePassword(input: ChangePasswordInput, sessionId: string, caller: Caller): Promise<RpcResult<null>> {
     return toRpcResult('auth.password', async () => {
       const stored = await this.requirePasswordHash();
@@ -79,6 +80,11 @@ export class AuthGuard extends DurableObject<Env> {
         this.env.DB.prepare(
           `DELETE FROM sessions WHERE id <> ?1 AND EXISTS (SELECT 1 FROM auth_credential WHERE password_hash = ?2)`,
         ).bind(sessionId, hash),
+        ...disconnectAllApps(
+          this.env.DB,
+          'EXISTS (SELECT 1 FROM auth_credential WHERE password_hash = ?1)',
+          hash,
+        ),
       ]);
       // Somebody else changed it in the meantime, so the current password is not correct any more.
       if (replaced!.meta.changes === 0) throw invalidPassword();

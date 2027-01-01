@@ -2,9 +2,12 @@
  * Fills an empty database the way a user does: through the HTTP API and with real runs. It leaves one transfer in every
  * state that the ledger can hold. The fixtures in this folder were recorded with it; docs/testing.md explains how.
  */
+import { createHash } from 'node:crypto';
 import { env } from 'cloudflare:workers';
 import { vi } from 'vitest';
-import { cookieOf, MINUTE, request, runAlarm, START } from '../helpers/app';
+import { cookieOf, MINUTE, ORIGIN, request, runAlarm, START } from '../helpers/app';
+import { appRequest, postForm, postJson, REDIRECT, VERIFIER } from '../helpers/mcp';
+import { FakeLarkService } from '../integrations/fake-lark-service';
 import {
   answerLost,
   DATA_SOURCE_ID,
@@ -100,6 +103,58 @@ export async function populate(services: FakeServices, { withReset = true } = {}
     await call('POST', `${AUTOMATION}/actions/resetTransfer`, { pageId: PAGES.reset, expiresOn: '2070-01-06' });
   }
   return cookie;
+}
+
+export interface PopulatedApp {
+  clientId: string;
+  accessToken: string;
+  refreshToken: string;
+}
+
+/** Connects a Lark account, and an app that may use it. */
+export async function populateApps(services: FakeServices, cookie: string): Promise<PopulatedApp> {
+  const lark = new FakeLarkService(services.fetch);
+  lark.confirmed = true;
+  const call = async (path: string, body: object) => (await request('POST', `/mcp/${path}`, { body, cookie })).body;
+  await call('servers/lark/actions/connect', { brand: 'lark' });
+  for (let step = 0; step < 2; step++) {
+    vi.setSystemTime(Date.now() + 5000);
+    await call('servers/lark/actions/state', {});
+  }
+
+  const metadata = { client_name: 'Assistant', redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' };
+  const { body: app } = await postJson('/oauth/register', metadata);
+  const answer = await call('authorize/decide', {
+    request: {
+      client_id: app.client_id,
+      redirect_uri: REDIRECT,
+      response_type: 'code',
+      code_challenge: createHash('sha256').update(VERIFIER).digest('base64url'),
+      code_challenge_method: 'S256',
+      resource: `${ORIGIN}/mcp/lark`,
+    },
+    allow: true,
+    allowWrite: true,
+  });
+  const { body: tokens } = await postForm('/oauth/token', {
+    grant_type: 'authorization_code',
+    client_id: app.client_id,
+    code: new URL(answer.redirectTo).searchParams.get('code')!,
+    code_verifier: VERIFIER,
+  });
+  return { clientId: app.client_id, accessToken: tokens.access_token, refreshToken: tokens.refresh_token };
+}
+
+/** What the app and the Lark account have to be able to do after an update. */
+export async function useApp(app: PopulatedApp): Promise<{ profile: unknown; refreshed: number }> {
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'lark_me', arguments: {} } };
+  const headers = { Authorization: `Bearer ${app.accessToken}`, 'Content-Type': 'application/json' };
+  const answer = await appRequest('/mcp/lark', { method: 'POST', headers, body: JSON.stringify(body) });
+  const renewal = { grant_type: 'refresh_token', client_id: app.clientId, refresh_token: app.refreshToken };
+  return {
+    profile: answer.body?.result?.structuredContent,
+    refreshed: (await postForm('/oauth/token', renewal)).status,
+  };
 }
 
 /** All rows as INSERT statements, one per line. */

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Gauge, History, LogOut, Plug, Settings, Zap, type LucideIcon } from 'lucide-react';
+import { Bot, Gauge, History, LogOut, Plug, Settings, Zap, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
@@ -16,6 +16,7 @@ const sections: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/', label: 'Automations', icon: Zap },
   { to: '/history', label: 'History', icon: History },
   { to: '/integrations', label: 'Integrations', icon: Plug },
+  { to: '/apps', label: 'Apps', icon: Bot },
   { to: '/settings', label: 'Settings', icon: Settings },
   { to: '/usage', label: 'Usage', icon: Gauge },
 ];
@@ -37,9 +38,7 @@ export function Root() {
   if (!auth.data.authenticated) return <LoginPage />;
   return (
     <ToastProvider>
-      <RunTrackerProvider>
-        <Shell />
-      </RunTrackerProvider>
+      <Outlet />
     </ToastProvider>
   );
 }
@@ -67,7 +66,16 @@ function currentSection(to: string, pathname: string): 'page' | 'true' | undefin
 const railLabel = 'max-xl:sr-only';
 const sidebarItem = 'flex h-8 w-full items-center gap-2 rounded-md px-2 text-muted hover:bg-hover hover:text-fg touch:h-10';
 
-function Shell() {
+/** Navigation around every page, except for those that ask a single question. */
+export function Shell() {
+  return (
+    <RunTrackerProvider>
+      <Frame />
+    </RunTrackerProvider>
+  );
+}
+
+function Frame() {
   const signOut = useSignOut();
   const { pathname } = useLocation();
   return (
@@ -117,8 +125,8 @@ function Shell() {
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-30 border-t bg-panel pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        {/* Columns as wide as their labels need: five equal ones are too narrow on a 320 px screen. */}
-        <ul className="grid grid-cols-[repeat(5,auto)]">
+        {/* Columns as wide as their labels need: equal ones are too narrow on a 320 px screen. */}
+        <ul className="grid grid-cols-[repeat(6,auto)]">
           {sections.map(({ to, label, icon: Icon }) => (
             <li key={to}>
               <Link

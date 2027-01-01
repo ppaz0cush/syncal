@@ -3,7 +3,7 @@ import { env, exports } from 'cloudflare:workers';
 import { vi } from 'vitest';
 // Registers the real modules once, before resetApp() removes them. Otherwise the first request would bring them back.
 import '../../src/worker/index';
-import { automationRegistry, integrationRegistry } from '../../src/worker/platform/registry';
+import { automationRegistry, integrationRegistry, mcpServerRegistry } from '../../src/worker/platform/registry';
 import { createSession } from '../../src/worker/platform/sessions';
 
 declare global {
@@ -17,7 +17,7 @@ declare global {
   }
 }
 
-const ORIGIN = 'https://syncal.test';
+export const ORIGIN = 'https://syncal.test';
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
@@ -35,6 +35,7 @@ export async function resetApp(): Promise<void> {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   automationRegistry.clear();
   integrationRegistry.clear();
+  mcpServerRegistry.clear();
 }
 
 export function advance(ms: number): void {

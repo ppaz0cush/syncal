@@ -10,3 +10,4 @@ SETUP_TOKEN=
 # NOTION_API_BASE=http://127.0.0.1:8799/notion
 # TICKTICK_API_BASE=http://127.0.0.1:8799/ticktick
 # CLOUDFLARE_API_BASE=http://127.0.0.1:8799/cloudflare
+# LARK_API_BASE=http://127.0.0.1:8799/lark

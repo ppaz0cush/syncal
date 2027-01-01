@@ -2,17 +2,18 @@
  * Data written by earlier versions must keep working, and nothing that was transferred may be transferred again.
  * All expected values are literals on purpose: a test that used the app's own constants would change along with them.
  */
-import { applyD1Migrations, createScheduledController, reset } from 'cloudflare:test';
+import { applyD1Migrations, createExecutionContext, createScheduledController, reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../src/worker/index';
-import { automationRegistry, integrationRegistry } from '../../src/worker/platform/registry';
+import { automationRegistry, integrationRegistry, mcpServerRegistry } from '../../src/worker/platform/registry';
 import { alarmOf, DAY, HOUR, request, runAlarm, signedIn, START } from '../helpers/app';
 import { DATA_SOURCE_ID, NOTION_TOKEN, TICKTICK_TOKEN, type FakeServices } from '../integrations/fake-services';
 import database0002 from './database-0002.sql?raw';
 import database0003 from './database-0003.sql?raw';
+import database0004 from './database-0004.sql?raw';
 import exportV1 from './export-v1.json';
-import { AUTOMATION, dumpDatabase, installServices, PASSWORD, populate } from './populate';
+import { AUTOMATION, dumpDatabase, installServices, PASSWORD, populate, populateApps, useApp } from './populate';
 
 const ID = 'notion-expiration-reminder';
 const KEYS = {
@@ -28,6 +29,11 @@ const OVERRIDES = [
   { pageId: 'a0000000000040008000000000000002', mode: 'days', days: 30 },
   { pageId: 'a0000000000040008000000000000007', mode: 'disabled' },
 ];
+
+const WORKING_APP = {
+  profile: expect.objectContaining({ open_id: 'ou_1', name: 'Test User' }),
+  refreshed: 200,
+};
 
 /** What the scheduled run of the next day has to create, and which records it leaves unclear. */
 interface Expected {
@@ -49,6 +55,14 @@ const FIXTURES: ({ name: string; sql: string; migrations: number; resetState: st
     name: 'database-0003',
     sql: database0003,
     migrations: 3,
+    resetState: 'failed',
+    created: ['Card', 'Lease', 'New', 'Passport'],
+    unclear: [],
+  },
+  {
+    name: 'database-0004',
+    sql: database0004,
+    migrations: 4,
     resetState: 'failed',
     created: ['Card', 'Lease', 'New', 'Passport'],
     unclear: [],
@@ -88,7 +102,7 @@ async function runNextDay({ created, unclear }: Expected): Promise<void> {
   services.notion.add({ id: 'a0000000-0000-4000-8000-000000000010', title: 'New', expires: '2070-01-01' });
   const before = services.bodies('POST ticktick/task').length;
   vi.setSystemTime(START + DAY);
-  await worker.scheduled(createScheduledController(), env);
+  await worker.scheduled(createScheduledController(), env, createExecutionContext());
   for (let runs = 0; runs < 5 && ((await alarmOf(ID)) ?? Infinity) <= Date.now(); runs++) await runAlarm(ID);
 
   const titles = services.bodies('POST ticktick/task').slice(before).map(({ title }) => title.split(' — ')[0]);
@@ -146,6 +160,7 @@ async function expectUserData(cookie: string, resetState: string): Promise<void>
 it('finds stored data by ids that never change', () => {
   expect([...automationRegistry.keys()]).toEqual(expect.arrayContaining(['notion-expiration-reminder']));
   expect([...integrationRegistry.keys()]).toEqual(expect.arrayContaining(['notion', 'ticktick']));
+  expect([...mcpServerRegistry.keys()]).toEqual(expect.arrayContaining(['lark']));
 });
 
 describe.each(FIXTURES)('$name', ({ sql, migrations, resetState, ...expected }) => {
@@ -158,6 +173,8 @@ describe.each(FIXTURES)('$name', ({ sql, migrations, resetState, ...expected }) 
     await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
     addLostTask();
     await expectUserData(cookie, resetState);
+    const app = /^-- App: (.+)$/m.exec(sql);
+    if (app) expect(await useApp(JSON.parse(app[1]!))).toEqual(WORKING_APP);
     await runNextDay(expected);
   });
 });
@@ -166,11 +183,13 @@ describe.each(FIXTURES)('$name', ({ sql, migrations, resetState, ...expected }) 
 it('handles the data of this version in the same way', async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   const cookie = await populate(services);
+  const app = await populateApps(services, cookie);
   if (import.meta.env.MODE === 'record') {
     const { body } = await request('GET', '/export', { cookie });
-    console.log(`-- Session cookie: ${cookie}\n${await dumpDatabase()}\n\n${JSON.stringify(body, null, 2)}`);
+    console.log(`-- Session cookie: ${cookie}\n-- App: ${JSON.stringify(app)}\n${await dumpDatabase()}\n\n${JSON.stringify(body, null, 2)}`);
   }
   await expectUserData(cookie, 'failed');
+  expect(await useApp(app)).toEqual(WORKING_APP);
   await runNextDay({ created: ['Card', 'Lease', 'New', 'Passport'], unclear: [] });
 });
 

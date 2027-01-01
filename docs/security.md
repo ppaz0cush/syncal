@@ -1,8 +1,8 @@
 # Security
 
-The app is on the public internet, has one user, and holds up to three valuable secrets: a TickTick token with full access
-to the account, a Notion token that can read the shared databases, and a Cloudflare token that can read the setup, usage
-and invoices of the account.
+The app is on the public internet, has one user, and holds up to four valuable secrets: a TickTick token with full access
+to the account, a Notion token that can read the shared databases, a Cloudflare token that can read the setup, usage
+and invoices of the account, and access to Lark in the name of the user. AI apps that the user has allowed can use the last one.
 
 ## Protection
 
@@ -17,9 +17,15 @@ and invoices of the account.
 | Leaked credentials | They are never returned by the API, exported or logged. Text from the services never gets into errors or logs, because TickTick repeats the token in some of them. |
 | Secrets of other Workers | The settings of a Worker can contain plain-text variables. Only the ids and names of its bindings are read from them. The rest is dropped, and never returned, logged or stored. |
 | Injected scripts | React escapes all text and blocks `javascript:` links, and the Content Security Policy allows only the app's own script files |
+| An AI app that nobody allowed | Access needs an approval by the signed-in user, for one server, with or without changes. Codes work once, for ten minutes, and only with PKCE. Tokens are stored as hashes. |
+| A stranger tricks the user into allowing an app | The page shows where the answer goes and whether the app is verified, and cannot be framed. Nothing is sent to an address that the app did not register, and never without a click. |
+| A copied refresh token | It works once. When it is used again, the access ends for everybody. |
+| Apps of somebody who knew the password | A new password disconnects all apps |
 | Crafted import file | It cannot contain credentials, enable an automation or remove transfer records. It can still do harm, see below. |
 
-Only four endpoints work without a session: health, sign-in state, setup and sign-in.
+Only four endpoints of the API work without a session: health, sign-in state, setup and sign-in. The addresses for AI apps,
+`/mcp/*`, `/oauth/*` and `/.well-known/*`, ignore the session and accept only tokens. They are open to other origins for
+that reason.
 
 ## Reliability
 
@@ -31,6 +37,10 @@ in [deployment.md](deployment.md#backups).
 - Whoever controls the Cloudflare account controls the app. Use two-factor authentication there.
 - There is no second factor in the app. Use a long, random password. For more protection, put Cloudflare Access in front.
 - TickTick tokens cannot be limited to creating tasks.
+- An AI app that may change things can do everything in Lark that the user can, through `lark_api_write`. What a document or
+  message says can mislead the AI model. Allow changes only to apps that ask before they act.
+- A stranger can use up the registrations of a day. Then no new app that registers itself can connect until the next day.
+  Connected apps and apps with a verified address are not affected.
 - The Cloudflare token cannot change anything if it was created as described in [setup.md](setup.md), but whoever has it
   can read the code and plain-text variables of all Workers, and with **Billing** also the invoices. Leave **Billing** out
   if that is too much: only the billing period of R2 and the check of the plan need it.
@@ -49,7 +59,8 @@ Known open issues are listed in [SECURITY-REVIEW.md](../SECURITY-REVIEW.md).
 
 ## If a secret may have leaked
 
-1. Revoke the token in TickTick, Notion or Cloudflare, create a new one and save it in the connection.
-2. Change the password, which ends all other sessions. Then sign out and in again, because the current session keeps
+1. Revoke the token in TickTick, Notion or Cloudflare, create a new one and save it in the connection. For Lark, choose
+   **Apps > Disconnect Lark** and connect it again.
+2. Change the password, which ends all other sessions and disconnects all AI apps. Then sign out and in again, because the current session keeps
    its cookie.
 3. If the Cloudflare account was affected, also [change the encryption key](deployment.md#change-the-encryption-key).

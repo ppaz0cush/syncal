@@ -7,6 +7,10 @@ declare global {
       ASSETS: Fetcher;
       RUNNER: DurableObjectNamespace<AutomationRunner>;
       AUTH_GUARD: DurableObjectNamespace<AuthGuard>;
+      /** Limits requests without a valid sign-in to the addresses for AI apps, per network and Cloudflare location. */
+      APP_LIMIT: RateLimit;
+      /** The same for registering an app, which writes to the database. */
+      REGISTRATION_LIMIT: RateLimit;
       /** Secret: 32 random bytes, base64. Encrypts connection credentials. */
       ENCRYPTION_KEY: string;
       /** Secret, only during key rotation: the previous ENCRYPTION_KEY, used for decryption. */
@@ -17,6 +21,7 @@ declare global {
       NOTION_API_BASE?: string;
       TICKTICK_API_BASE?: string;
       CLOUDFLARE_API_BASE?: string;
+      LARK_API_BASE?: string;
     }
   }
 }

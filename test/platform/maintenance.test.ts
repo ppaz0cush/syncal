@@ -1,4 +1,4 @@
-import { createScheduledController, runInDurableObject } from 'cloudflare:test';
+import { createExecutionContext, createScheduledController, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../src/worker/env';
@@ -10,7 +10,7 @@ import { fakeAutomation, fakeIntegration } from '../helpers/fakes';
 
 beforeEach(resetApp);
 
-const cron = (bindings: Env = env) => worker.scheduled(createScheduledController(), bindings);
+const cron = (bindings: Env = env) => worker.scheduled(createScheduledController(), bindings, createExecutionContext());
 
 const ids = async (table: string, column = 'id') =>
   (await env.DB.prepare(`SELECT ${column} AS id FROM ${table} ORDER BY 1`).all()).results.map(({ id }) => id);

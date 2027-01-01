@@ -151,7 +151,7 @@ function PasswordSection() {
       setRepeated('');
       setSubmitted(false);
       void queryClient.invalidateQueries({ queryKey: keys.sessions });
-      toast.success('Password changed. All other sessions are signed out.');
+      toast.success('Password changed. All other sessions are signed out and all apps are disconnected.');
     },
   });
   const wait = useCountdown(retryAfterSeconds(change.error), change.submittedAt);
@@ -168,7 +168,7 @@ function PasswordSection() {
   };
 
   return (
-    <Section title="Password" description="Changing it signs out all other sessions.">
+    <Section title="Password" description="Changing it signs out all other sessions and disconnects all apps.">
       <form onSubmit={submit} className="max-w-sm space-y-4">
         <input hidden readOnly type="text" name="username" autoComplete="username" value="syncal" />
         <Field
